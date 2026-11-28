@@ -110,8 +110,32 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 - **Quick log (phones):** a **⚡ LOG** button on every tab except Session opens one sheet with tonight's matchup and big buttons: tap WIN BY or LOSS BY with the stock count and it's logged. **–** logs without stocks. Session keeps its own WIN / LOSS buttons.
 - **Favorites:** long-press any fighter (or right-click on a computer) in the pickers, on the Roster tab or in the Home Top 10 to ★ it. Favorites get a ★ FAVORITES row at the top of the phone picker (and sort first in its grid), and a strip above the computer character select.
 - **Bulk edit:** **☑ SELECT** on the match log, tap games to pick them (or ALL), then set the stage, items, rival or stock count for all of them at once, or delete them (tap twice). **◀ / ▶** browses earlier nights in the match log, **TONIGHT** jumps back, and the night card follows the night you're looking at.
+- **Breathing portraits:** the picked fighters on Session breathe slowly (hot fighters pulse instead).
+- **Profile ribbons:** fighter profiles carry ribbons like MAIN, IRON MAN, SIX-STOCK KING, CLUTCH, MOST IMPROVED, GIANT SLAYER, KO MACHINE, NATHAN'S MAIN, HOT HAND, ★ FAVORITE, ROOKIE and VETERAN. Hover one to see why.
+- **Form weather:** the Session scoreboard shows a forecast from your last 5 games: heatwave (5 wins), sunny, partly sunny, cloudy, rain (1 or 0 wins) or a storm on a 4+ loss skid.
+- **Floating +N:** after the WIN / LOSS splash, a +2 (or −2) floats up off tonight's score.
+- **Trophy drop:** trophies earned since you last opened Awards drop onto the shelf with a NEW tag.
+- **Shooting stars** streak across the screen on a six-stock.
+- **MVP orb:** a glowing orb and MVP tag next to tonight's best fighter (2+ wins) in TODAY BY FIGHTER.
+- **Rival lightning:** games tagged to a rival get a flickering lightning border in the match log.
+- **Paint-splash tab change:** switching tabs splashes the new tab's color out from where you tapped.
+- **Match log calendar:** 📅 next to the night picker opens a month calendar; days you played are colored by how they went. Tap one to open that night.
+- **Mini scoreboard:** while a session is going (a game in the last 3 hours), every other tab shows a small TONIGHT 5–2 pill with the streak and your fighter. Tap it to jump back to Session.
+- **Reorder favorites:** drag the ★ FAVORITES chips (phone picker) or tiles (computer character select) into the order you want.
+- **Split view (computer, 1200px+):** turn it on in 🎨 and Session gets a live column of your pinned Stats cards (or Win rate goal, Decision points and Last win clock if nothing's pinned).
 - **Swipe to edit:** on a phone, swipe a game in the match log to the left for big **EDIT** and **DELETE** buttons (tap the row to close it).
 - **Play calendar** (Tiers tab): a **GAMES / RECORD** switch. RECORD colors each day by how it went, red for a losing day, green for a winning one, deeper the more lopsided.
+
+## Style & theme (🎨 in the header)
+
+Switches saved on this device (light / dark stays on the AUTO button):
+- **Tab patterns:** each tab has its own faint background: grid paper on Stats, dots on Rivals, sunburst on Awards, confetti on Random, chevrons on Tiers and more.
+- **Speed lines:** animated speed lines behind Session (they stop if your device asks for reduced motion).
+- **Paint-splash tab change** (see above).
+- **Broadcast mode** (off by default): an esports-style score bug (LIVE · tonight's record · all-time win rate · streak · rival) and a lower-third that slides in after every game ("GAME 7 · WIN · 3 STOCKS — Bowser def. Terry").
+- **Rival night look:** when a rival is tagged under PLAYING AGAINST the header turns red and black, the background gets a red glow and a RIVAL NIGHT · VS JAKE strip appears.
+- **Champion trim:** during a 5+ win streak every card gets a gold edge, with a gold CHAMPION TRIM strip under the header.
+- **Breathing portraits** and **Split view** on/off.
 
 ## Year in review
 
@@ -121,6 +145,7 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 
 **RIVALS** collects everyone you've played for real (games tagged under PLAYING AGAINST, or named when the app asks after the same opponents twice):
 - Overview tiles: rivals tracked, games against rivals (and their share of all games), your record against rivals, your toughest rival, and the rival you lead by the most. Tap the toughest rival or the biggest lead to open them.
+- **Every rival at a glance:** one row per rival with a line from 50% to your win rate against them (green if you're ahead, red if behind) and a dot sized by games played. Tap a row to open that head to head.
 - **Every number comes from one calculation**, so the overview, head to head and ledger always agree. Games count in the order they were played, a name counts the same whatever the capitals or stray spaces ("Jake", "jake ", "JAKE"), and a game with no stocks logged counts as 0 in the stock diff instead of breaking it. A W–L set by hand on a ledger card is added to the record and lead (with a note saying how much was hand-set); streaks, stock diff and the rest count logged games only.
 - **Filters:** ALL TIME / 90 DAYS / 30 DAYS / 7 DAYS / TODAY and BOTH / 1V1 / 2V2 narrow the head to head.
 - **▶ PLAY THEM NOW** sets the rival under PLAYING AGAINST and jumps to Session.
@@ -167,7 +192,9 @@ Every fighter has a full profile page: a big portrait, record and win rate on yo
 - **Last win clock:** days since each fighter (3+ games) last won, coldest first: green this week, gold this month, red 30+ days, NEVER if it hasn't won yet. Tap one for its profile.
 - **Six-stock rate by fighter** (follows the range): bars for fighters with 5+ games, with a red line at the overall rate.
 - **Season barcode** (follows the range): every night as a stripe, wider for more games, colored by win rate, with a gold top for a six-stock night. Hover a stripe for the night's record.
-- **⇅ ARRANGE** (next to the range chips): reorder the Stats cards by dragging ⠿ or with the arrows, and hide cards you don't use. Remembered on this device.
+- **Record timeline:** one lane per Record Book record, with a dot every time it was set or broken (the big gold dot is the current record), plus the latest records broken.
+- **Fire trail:** stretches of the win-rate trend chart at 70% or better (2+ games a point) glow and flicker.
+- **⇅ ARRANGE** (next to the range chips): reorder the Stats cards by dragging ⠿ or with the arrows, hide cards you don't use, and 📌 pin cards to Home (they show under the career record, in the same order, with ⇅ EDIT PINS to change them). Remembered on this device.
 - **Record book:** longest win and losing streaks (with dates), most games in a day, best and roughest day (5+ games), most six-stocks in a day, biggest stock haul in a day, Cooper's and Nathan's most KOs in a game, longest session, most days in a row, longest break, most fighters in a day, best month (10+ games) and your first game.
 - **Monthly report card:** pick a month for its letter grade (same S–F scale as the tier list), record, win rate, days played, six-stocks, stocks per game and team KOs per game, each with ▲/▼ against the month before, plus Cooper's and Nathan's mains, best fighter, best duo, most improved fighter and best day.
 - **Count-ups:** big numbers (career record, stat tiles, rival and award totals, records) roll up from zero when a tab opens.
