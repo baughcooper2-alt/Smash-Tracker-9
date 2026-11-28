@@ -46,6 +46,8 @@ Sign in on the tracker's **SYNC** tab and your games, fighters, KOs, roster and 
 
 One-time setup (Supabase + Vercel): see [SYNC-SETUP.md](SYNC-SETUP.md). Without it the tracker works exactly as before, saving on the device only.
 
+
+The phone remote has three tabs: **LOG** (with its own game timer), **SESSION** (tonight) and **STATS**: all-time record and win rate, 1v1 / 2v2, streaks, stock diff, average game length, the last 20 games, the last 7 / 30 / 90 days, Cooper's and Nathan's top 5, best duos, rivals and stages, updating live as games sync.
 ## Phones
 
 - **Swipe** left or right on the page to move to the next or previous tab (charts, the tab bar, buttons and inputs don't trigger it).
@@ -110,6 +112,11 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 - **Quick log (phones):** a **⚡ LOG** button on every tab except Session opens one sheet with tonight's matchup and big buttons: tap WIN BY or LOSS BY with the stock count and it's logged. **–** logs without stocks. Session keeps its own WIN / LOSS buttons.
 - **Favorites:** long-press any fighter (or right-click on a computer) in the pickers, on the Roster tab or in the Home Top 10 to ★ it. Favorites get a ★ FAVORITES row at the top of the phone picker (and sort first in its grid), and a strip above the computer character select.
 - **Bulk edit:** **☑ SELECT** on the match log, tap games to pick them (or ALL), then set the stage, items, rival or stock count for all of them at once, or delete them (tap twice). **◀ / ▶** browses earlier nights in the match log, **TONIGHT** jumps back, and the night card follows the night you're looking at.
+- **Game timer:** ⏱ START GAME TIMER above WIN / LOSS (tracker and phone remote). The time is saved with the next game you log, shows on the match log row, and Stats gets an ⏱ AVG GAME tile once games are timed.
+- **Picker sorting:** RECENT / MOST PLAYED / WIN RATE / A–Z on the phone picker, and GAME ORDER / MOST PLAYED / WIN RATE / A–Z on the computer character select. Remembered on the device.
+- **🎲 Random favorite:** picks one of your ★ favorites for the slot (phone picker and computer character select).
+- **Recent duos:** in 2v2, picking Cooper's or Nathan's fighter shows your last 8 duos; one tap sets both of you.
+- **Typo-proof search:** "bowsr" finds Bowser, "dk" Donkey Kong, "kkr" King K. Rool, "zss" Zero Suit Samus, "game watch" Mr. Game & Watch.
 - **Breathing portraits:** the picked fighters on Session breathe slowly (hot fighters pulse instead).
 - **Profile ribbons:** fighter profiles carry ribbons like MAIN, IRON MAN, SIX-STOCK KING, CLUTCH, MOST IMPROVED, GIANT SLAYER, KO MACHINE, NATHAN'S MAIN, HOT HAND, ★ FAVORITE, ROOKIE and VETERAN. Hover one to see why.
 - **Form weather:** the Session scoreboard shows a forecast from your last 5 games: heatwave (5 wins), sunny, partly sunny, cloudy, rain (1 or 0 wins) or a storm on a 4+ loss skid.
@@ -184,6 +191,8 @@ Every fighter has a full profile page: a big portrait, record and win rate on yo
 - **Top of the page:** **Doubles Synergy** (your best Cooper + Nathan pairings) and the **Streak Board** (current streak, best win run, worst skid) sit side by side right under the range bar, on phones too. The old Fighter Breakdown table is gone; the Roster tab and fighter profiles cover per-fighter records.
 - **Range:** a bar at the top of STATS picks **ALL TIME / 90 DAYS / 30 DAYS / 7 DAYS**. It applies to the charts, the 1v1/2v2, stage and item splits, the KO tiles, Prime Time and Clutch (the record book, report card and fighter tables stay all-time).
 - **Expand any chart:** the **⤢** button next to a card's title (stock margin, win rate, Prime Time, Clutch, KOs, history scrubber, record book, report card) opens it full screen with taller charts and the range bar on top. **Esc**, **✕ CLOSE** or tapping outside closes it.
+- **Sections:** the Stats cards are grouped under headings: OVERVIEW, FIGHTERS & DUOS, FORM & TRENDS, RECORDS, STAGES & ITEMS and HISTORY, with **JUMP TO** chips under the range picker. (If you reorder cards yourself with ⇅ ARRANGE the headings step aside; RESET brings them back.)
+- **? on every card:** tap the little ? in a card's corner for what it shows and how it's worked out.
 - **Win rate goal:** pick an all-time win rate (slider, − / +, or a quick 50–90% chip; it's remembered) and it tells you what it takes from your current record: how many wins in a row get you there, how much each loss adds to the climb, how many games at your recent pace (your last 50) and about how many nights that is, and what record over the next 20 / 50 / 100 games would do it. If you're already above the goal, it shows how many losses in a row you can afford before dropping under it. A bar shows where you are against the goal. Once you've picked a goal, crossing it with a win sets off confetti and a **GOAL REACHED** banner (after the WIN splash).
 - **Compare:** put two fighters (Cooper's or Nathan's) or two months side by side: games, win rate, stock diff per game, best streak, six-stocks, close games won, KOs per game, 1v1 / 2v2 win rate (or nights played and top fighter for months), most-faced opponent and last played. The better number on each row is highlighted, with a verdict at the bottom.
 - **Picks & duos** (follows the range): best duos ranked as if every duo started with 5 games at your usual doubles rate, so a lucky 1–0 can't outrank a proven duo (raw record shown too); a **hidden gem** for Cooper and for Nathan, a rarely-picked fighter that's beating your usual win rate; and **pick variety**, different fighters per 10 games with a bar for each block of 10.

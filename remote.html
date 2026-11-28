@@ -413,6 +413,14 @@
   :root[data-theme="dark"] input::placeholder{color:rgba(236,236,241,.45)}
   :root[data-theme="dark"] .sheet::before{background:rgba(255,255,255,.25)}
   :root[data-theme="dark"] .foot,:root[data-theme="dark"] .foot a,:root[data-theme="dark"] .foot button{color:rgba(236,236,241,.7)}
+
+  .gt { display:flex; align-items:center; gap:10px; margin:2px 0 10px; flex-wrap:wrap; }
+  .gtb { display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:12px; background:var(--ink); color:var(--paper); font-size:12.5px; letter-spacing:.06em; }
+  .gtb .ic { color:var(--yellow); }
+  .gtb.on { background:linear-gradient(90deg,#e4202d,#a90f1b); color:#fff; }
+  .gtb.on .ic { color:#fff; }
+  .gtb.on [data-gt] { font-size:17px; font-style:italic; font-variant-numeric:tabular-nums; min-width:52px; text-align:left; }
+  .gts { font-size:11px; font-weight:700; opacity:.55; }
 </style>
 </head>
 <body>
@@ -577,7 +585,7 @@
       return drawSheet();
     }
     showTabs(true);
-    out += S.view === 'session' ? sessionView() : logView();
+    out += S.view === 'session' ? sessionView() : S.view === 'stats' ? statsView() : logView();
     out += footView();
     if (main._view !== S.view){ main._view = S.view; main.classList.remove('view'); void main.offsetWidth; main.classList.add('view'); }
     setHtml(main, out);
@@ -590,12 +598,14 @@
     document.body.classList.toggle('out', !on);
     if (!on) return;
     var today = todayMatches(), w = today.filter(function(x){ return x.result === 'W'; }).length;
-    setHtml(nav, '<button class="blk'+(S.view !== 'session' ? ' on' : '')+'" data-act="view" data-v="log">LOG GAME</button>' +
-      '<button class="blk'+(S.view === 'session' ? ' on' : '')+'" data-act="view" data-v="session">SESSION'+(today.length ? ' <span class="badge">'+w+'–'+(today.length - w)+'</span>' : '')+'</button>');
+    setHtml(nav, '<button class="blk'+(S.view === 'log' ? ' on' : '')+'" data-act="view" data-v="log">LOG</button>' +
+      '<button class="blk'+(S.view === 'session' ? ' on' : '')+'" data-act="view" data-v="session">SESSION'+(today.length ? ' <span class="badge">'+w+'–'+(today.length - w)+'</span>' : '')+'</button>' +
+      '<button class="blk'+(S.view === 'stats' ? ' on' : '')+'" data-act="view" data-v="stats">STATS</button>');
   }
 
+  function fmtDur(sec){ sec = Math.max(0, Math.round(sec)); var m = Math.floor(sec / 60), x = sec % 60; return m + ':' + (x < 10 ? '0' : '') + x; }
   function gameRow(g, withUndo){
-    var koTxt = (g.koMe || g.koNathan) ? ' · KO ' + (g.koMe || 0) + (g.mode === 'doubles' ? '/' + (g.koNathan || 0) : '') : '';
+    var koTxt = ((g.koMe || g.koNathan) ? ' · KO ' + (g.koMe || 0) + (g.mode === 'doubles' ? '/' + (g.koNathan || 0) : '') : '') + (g.dur ? ' · \u23f1 ' + fmtDur(g.dur) : '');
     var gold = isPerfect(g), cls = gold ? 'P' : g.result === 'W' ? 'W' : 'L';
     return '<div class="g '+cls+'"><span class="b blk">'+(gold ? '★' : g.result)+'</span><span class="t"><span>'+esc(matchLine(g))+'</span><span>'+
       esc(timeOf(g.ts))+' · '+esc(g.margin)+' STK'+esc(koTxt)+(gold ? ' · ★ '+perfectWord(g.mode, g.stocks) : '')+'</span></span>'+
@@ -624,6 +634,9 @@
       return '<div class="card ko"><span class="who">'+who+'</span><div class="row"><button class="blk" data-act="ko" data-k="'+key+'" data-d="-1" aria-label="minus">−</button><span class="n blk">'+(Number(get(key)) || 0)+'</span><button class="blk plus" data-act="ko" data-k="'+key+'" data-d="1" aria-label="plus">+</button></div></div>';
     };
     out += '<div class="kos2">' + ko('koMe', "COOPER'S KOs") + (dubs ? ko('koNathan', "NATHAN'S KOs") : '') + '</div>';
+    var gs = S.gameStart;
+    out += '<div class="gt"><button class="gtb blk'+(gs ? ' on' : '')+'" data-act="timer"><span class="ic">'+(gs ? '\u25a0' : '\u23f1')+'</span><span data-gt="1">'+(gs ? fmtDur((Date.now() - gs) / 1000) : 'START GAME TIMER')+'</span></button>' +
+      '<span class="gts">'+(gs ? 'running \u00b7 saved with the next game you log' : 'tap when the match starts')+'</span></div>';
     out += '<div class="wl"><button class="big win" data-act="result" data-v="W"><b>WIN</b><i>THEN PICK STOCKS</i></button><button class="big loss" data-act="result" data-v="L"><b>LOSS</b><i>THEN PICK STOCKS</i></button></div>';
     out += '<label class="phgo blk">\ud83d\udcf7 LOG FROM A PHOTO<input type="file" accept="image/*" capture="environment" data-photo="1"></label>';
 
@@ -714,8 +727,62 @@
     return out;
   }
 
+
+  // All-time stats, live: everything re-draws as games sync in from the tracker.
+  function statsView(){
+    var M = D.matches, n = M.length;
+    if (!n) return '<div class="card" style="text-align:center;padding:28px 14px"><div class="blk" style="font-size:16px">NO GAMES YET</div><div class="empty">Stats show up after the first game.</div></div>';
+    var won = function(m){ return m.result === 'W'; };
+    var rec = function(L){ var w = L.filter(won).length; return w + '\u2013' + (L.length - w); };
+    var pctOf = function(L){ return L.length ? Math.round(L.filter(won).length / L.length * 100) + '%' : '\u2014'; };
+    var W = M.filter(won).length, L = n - W, rate = Math.round(W / n * 100);
+    var run = 0, best = 0; M.forEach(function(m){ if (won(m)){ run++; best = Math.max(best, run); } else run = 0; });
+    var diff = M.reduce(function(a, m){ return a + (won(m) ? (Number(m.margin) || 0) : -(Number(m.margin) || 0)); }, 0);
+    var six = M.filter(isPerfect).length, solo = M.filter(function(m){ return m.mode !== 'doubles'; }), dubs = M.filter(function(m){ return m.mode === 'doubles'; });
+    var now = streak(), timed = M.filter(function(m){ return m.dur > 0; });
+    var r = 26, C = 2 * Math.PI * r;
+    var ring = '<svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="'+r+'" fill="none" stroke="rgba(255,253,247,.15)" stroke-width="7"/>' +
+      '<circle cx="32" cy="32" r="'+r+'" fill="none" stroke="#49d38a" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+(C * W / n).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 32 32)"/></svg>';
+    var out = '<div class="card hero"><div><div class="lbl">ALL TIME \u00b7 '+n+' GAMES</div><div class="rec blk"><span class="w">'+W+'</span><span class="d">\u2013</span><span class="l">'+L+'</span></div></div>' +
+      '<div class="rate"><div class="lbl">WIN RATE</div><div class="blk">'+rate+'%</div></div>'+ring+'</div>';
+    var tile = function(v, label, cls){ return '<div class="tile2'+(cls ? ' ' + cls : '')+'"><span class="v blk">'+v+'</span><span class="lbl">'+label+'</span></div>'; };
+    var modeTiles = (solo.length ? tile(rec(solo), '1V1 \u00b7 ' + pctOf(solo)) : '') + (dubs.length ? tile(rec(dubs), '2V2 \u00b7 ' + pctOf(dubs)) : '');
+    if (!solo.length || !dubs.length) modeTiles += tile('\u2605 ' + six, 'SIX-STOCKS', six ? 'gold' : '');
+    out += '<div class="tiles">' + modeTiles +
+      tile('<span class="'+(/W$/.test(now) ? 'pos' : 'neg')+'">'+(now || '\u2014')+'</span>', 'STREAK NOW') + tile(best + 'W', 'BEST RUN') +
+      tile('<span class="'+(diff > 0 ? 'pos' : diff < 0 ? 'neg' : '')+'">'+(diff > 0 ? '+' : '')+diff+'</span>', 'STOCK DIFF') +
+      (timed.length ? tile(fmtDur(timed.reduce(function(a, m){ return a + m.dur; }, 0) / timed.length), 'AVG GAME') : (solo.length && dubs.length ? tile('\u2605 ' + six, 'SIX-STOCKS', six ? 'gold' : '') : tile(String(new Set(M.map(function(m){ return dayKey(m.ts); })).size), 'NIGHTS PLAYED'))) + '</div>';
+    var last = M.slice(-20);
+    out += '<div class="card"><div class="rowhead"><span class="blk">LAST '+last.length+' GAMES</span><span class="aside">'+rec(last)+' \u00b7 '+pctOf(last)+'</span></div><div class="dots">' +
+      last.map(function(m){ return '<span class="'+(isPerfect(m) ? 'P' : m.result)+'" title="'+esc(matchLine(m))+'"></span>'; }).join('') + '</div></div>';
+    var day = 86400000, t = Date.now(), per = function(label, days){ var Lp = M.filter(function(m){ return t - m.ts < days * day; }); return {label:label, L:Lp}; };
+    var periods = [per('LAST 7 DAYS', 7), per('LAST 30 DAYS', 30), per('LAST 90 DAYS', 90)].filter(function(x){ return x.L.length; });
+    if (periods.length) out += '<div class="card"><div class="rowhead"><span class="blk">RECENT FORM</span><span class="aside">WIN %</span></div><div class="bars">' + periods.map(function(x){
+      var p = Math.round(x.L.filter(won).length / x.L.length * 100);
+      return '<div class="bar'+(p < 50 ? ' bad' : '')+'"><div class="top"><span class="nm">'+x.label+' \u00b7 '+x.L.length+' game'+(x.L.length === 1 ? '' : 's')+'</span><span class="r">'+rec(x.L)+'</span><span class="p blk">'+p+'%</span></div><div class="track"><i style="width:'+p+'%"></i></div></div>'; }).join('') + '</div></div>';
+    var tally = function(keyOf, wonBy){ var map = {}; M.forEach(function(m){ var k = keyOf(m); if (!k) return; var x = map[k] || (map[k] = {k:k, w:0, n:0}); x.n++; if (wonBy(m)) x.w++; });
+      return Object.keys(map).map(function(k){ return map[k]; }); };
+    var bars = function(rows){ return rows.map(function(x){ var ids = String(x.k).split('|'), p = Math.round(x.w / x.n * 100);
+      return '<div class="bar'+(p < 50 ? ' bad' : '')+'"><div class="top"><span class="chips">'+ids.map(function(id){ return chip(id, 26); }).join('')+'</span><span class="nm">'+esc(ids.map(nameOf).join(' + '))+'</span><span class="r">'+x.w+'\u2013'+(x.n - x.w)+'</span><span class="p blk">'+p+'%</span></div><div class="track"><i style="width:'+p+'%"></i></div></div>'; }).join(''); };
+    var byWins = function(a, b){ return b.w - a.w || b.w / b.n - a.w / a.n; };
+    var coop = tally(function(m){ return m.me; }, won).sort(byWins).slice(0, 5);
+    var nat = tally(function(m){ return m.mode === 'doubles' ? m.partner : null; }, won).sort(byWins).slice(0, 5);
+    var duos = tally(function(m){ return m.mode === 'doubles' && m.partner ? m.me + '|' + m.partner : null; }, won).filter(function(x){ return x.n >= 3; }).sort(byWins).slice(0, 3);
+    out += '<div class="card"><div class="rowhead"><span class="blk">COOPER\u2019S TOP 5</span><span class="aside">MOST WINS</span></div><div class="bars">'+bars(coop)+'</div></div>';
+    if (nat.length) out += '<div class="card"><div class="rowhead"><span class="blk">NATHAN\u2019S TOP 5</span><span class="aside">MOST WINS (2V2)</span></div><div class="bars">'+bars(nat)+'</div></div>';
+    if (duos.length) out += '<div class="card"><div class="rowhead"><span class="blk">BEST DUOS</span><span class="aside">3+ GAMES</span></div><div class="bars">'+bars(duos)+'</div></div>';
+    var rv = {}; M.forEach(function(m){ var k = String(m.vs || '').trim(); if (!k) return; var key = k.toLowerCase(), x = rv[key] || (rv[key] = {name:k, w:0, n:0}); x.n++; if (won(m)) x.w++; });
+    var rivals = Object.keys(rv).map(function(k){ return rv[k]; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 5);
+    if (rivals.length) out += '<div class="card"><div class="rowhead"><span class="blk">RIVALS</span><span class="aside">YOUR WIN %</span></div><div class="bars">' + rivals.map(function(x){ var p = Math.round(x.w / x.n * 100);
+      return '<div class="bar'+(p < 50 ? ' bad' : '')+'"><div class="top"><span class="nm"><b>'+esc(x.name.toUpperCase())+'</b> \u00b7 '+x.n+' game'+(x.n === 1 ? '' : 's')+'</span><span class="r">'+x.w+'\u2013'+(x.n - x.w)+'</span><span class="p blk">'+p+'%</span></div><div class="track"><i style="width:'+p+'%"></i></div></div>'; }).join('') + '</div></div>';
+    out += '<div class="card"><div class="rowhead"><span class="blk">STAGES</span><span class="aside">WIN %</span></div><div class="bars">' + STAGES.map(function(st){ var Ls = M.filter(function(m){ return (m.stage || 'omega') === st.id; }); if (!Ls.length) return ''; var p = Math.round(Ls.filter(won).length / Ls.length * 100);
+      return '<div class="bar'+(p < 50 ? ' bad' : '')+'"><div class="top"><span class="nm">'+st.label+' \u00b7 '+Ls.length+' game'+(Ls.length === 1 ? '' : 's')+'</span><span class="r">'+rec(Ls)+'</span><span class="p blk">'+p+'%</span></div><div class="track"><i style="width:'+p+'%"></i></div></div>'; }).join('') + '</div></div>';
+    out += '<div class="empty" style="text-align:center;margin:6px 0 2px">Live: updates as games sync from the tracker.</div>';
+    return out;
+  }
+
   // Each action's own interface sound (fx.js); anything not listed gets fx.js's default soft click.
-  var ACT_SOUND = {view:'tab', mode:'toggle', pick:'open', choose:'pick', closePicker:'close', result:'select', cancel:'back',
+  var ACT_SOUND = {timer:'select', view:'tab', mode:'toggle', pick:'open', choose:'pick', closePicker:'close', result:'select', cancel:'back',
     stocks:'toggle', stage:'toggle', items:'toggle', snow:'toggle', signout:'back'};
   function uiSound(el){
     if (!window.SmashFX) return;
@@ -976,6 +1043,7 @@
       stocks: Number(get('stocks')) || 3
     };
     if (pendingExtra){ Object.assign(m, pendingExtra); pendingExtra = null; }
+    if (S.gameStart){ var dur = Math.round((Date.now() - S.gameStart) / 1000); if (dur >= 10 && dur <= 3600 && !m.dur) m.dur = dur; S.gameStart = null; try { localStorage.removeItem('smashremote.gameStart'); } catch(e){} }
     D.matches = D.matches.concat([m]);
     D.kv = Object.assign({}, D.kv, {koMe:0, koNathan:0});
     changed();
@@ -1002,7 +1070,8 @@
     snow: function(){ var on = !snowOn(); try { localStorage.setItem('stocklog.snow', on ? 'on' : 'off'); } catch(e){} if (window.SmashFX) window.SmashFX.snow(on); render(); },
     signout: function(){ if (sync) sync.signOut(); clearData(); S.pending = null; render(); },
     retry: function(){ if (sync) sync.refresh(); },
-    view: function(el){ S.view = el.dataset.v === 'session' ? 'session' : 'log'; try { localStorage.setItem('smashremote.view', S.view); } catch(e){} buzz(10); render(); try { window.scrollTo({top:0, behavior:'smooth'}); } catch(e){} },
+    timer: function(el){ S.gameStart = S.gameStart ? null : Date.now(); try { S.gameStart ? localStorage.setItem('smashremote.gameStart', String(S.gameStart)) : localStorage.removeItem('smashremote.gameStart'); } catch(e){} buzz(S.gameStart ? 20 : 10); render(); },
+    view: function(el){ S.view = el.dataset.v === 'session' || el.dataset.v === 'stats' ? el.dataset.v : 'log'; try { localStorage.setItem('smashremote.view', S.view); } catch(e){} buzz(10); render(); try { window.scrollTo({top:0, behavior:'smooth'}); } catch(e){} },
     mode: function(el){ setKv({mode:el.dataset.v}); buzz(); },
     pick: function(el){ openPicker(el.dataset.v); },
     closePicker: closePicker,
@@ -1164,7 +1233,9 @@
   // Opening the tracker's QR link while this page is already open only changes the #, so reload to pick it up.
   window.addEventListener('hashchange', function(){ if (/[#&]cfg=/.test(location.hash)) location.reload(); });
   load();
-  try { if (localStorage.getItem('smashremote.view') === 'session') S.view = 'session'; } catch(e){}
+  try { var gst = Number(localStorage.getItem('smashremote.gameStart')); if (gst && Date.now() - gst < 3600000) S.gameStart = gst; } catch(e){}
+  setInterval(function(){ if (!S.gameStart) return; var t = fmtDur((Date.now() - S.gameStart) / 1000); var els = document.querySelectorAll('[data-gt]'); for (var i = 0; i < els.length; i++) if (els[i].textContent !== t) els[i].textContent = t; }, 1000);
+  try { var sv = localStorage.getItem('smashremote.view'); if (sv === 'session' || sv === 'stats') S.view = sv; } catch(e){}
   draw();
   if (window.SmashFX && snowOn()) window.SmashFX.snow(true);
   if (typeof window.SmashSync !== 'function'){
