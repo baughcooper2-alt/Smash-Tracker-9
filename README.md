@@ -104,6 +104,12 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 - **Streak flame:** a flame next to the current win streak on Session and on the Home career record. It grows at 4, 6 and 10 wins (10+ burns blue).
 - **Hot fighters:** a fighter that has won its last 3+ games for a player gets a glowing ring, on the Session fighter slots ("🔥 4 STRAIGHT") and in the Home Top 10 (🔥).
 - **Record ticker:** the Home career record rolls up from what it was the last time you looked, with a "+5W · +2L since you last looked" tag. Tonight's W–L on Session flips when a game is logged.
+- **Stock icons pop off** one by one at the bottom of the screen when a loss is logged.
+- **VS clash:** once both sides are picked on Session, the two teams slide in with a big VS (after the picker closes).
+- **Podium:** the Home Top 10 boards show their top 3 fighters on a gold, silver and bronze podium.
+- **Quick log (phones):** a **⚡ LOG** button on every tab except Session opens one sheet with tonight's matchup and big buttons: tap WIN BY or LOSS BY with the stock count and it's logged. **–** logs without stocks. Session keeps its own WIN / LOSS buttons.
+- **Favorites:** long-press any fighter (or right-click on a computer) in the pickers, on the Roster tab or in the Home Top 10 to ★ it. Favorites get a ★ FAVORITES row at the top of the phone picker (and sort first in its grid), and a strip above the computer character select.
+- **Bulk edit:** **☑ SELECT** on the match log, tap games to pick them (or ALL), then set the stage, items, rival or stock count for all of them at once, or delete them (tap twice). **◀ / ▶** browses earlier nights in the match log, **TONIGHT** jumps back, and the night card follows the night you're looking at.
 - **Swipe to edit:** on a phone, swipe a game in the match log to the left for big **EDIT** and **DELETE** buttons (tap the row to close it).
 - **Play calendar** (Tiers tab): a **GAMES / RECORD** switch. RECORD colors each day by how it went, red for a losing day, green for a winning one, deeper the more lopsided.
 
@@ -127,10 +133,11 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 
 **AWARDS** holds the achievements and the milestones (moved from Stats and Tiers), with a summary of achievements, milestones and challenge stars at the top.
 
-**Milestones** are ladders you keep climbing, 52 rungs in 12 tracks: win streaks (5–30), games played (50–1,000), six-stocks (1–50), best fighter win rate (55–90%), team KOs (100–1,000), roster explored (10–80 fighters), duos tried (10–100), lifetime stock differential (+25 to +250), sessions (10–100), days in a row (3–14), rival wins (5–100) and challenges (1–25).
-
-
-100 achievements on **AWARDS**, in bronze, silver, gold and platinum tiers, across ten categories: wins, streaks, six-stocks, fighters, duos, KOs, sessions, stages and items, challenges, and fun ones (Night Owl, Humbled, Smashmas). Some examples: Centurion (100 wins), Untouchable (30 wins in a row), Hat Trick (three six-stocks in a day), Twinning (win a 2v2 with both of you on the same fighter), Solo Carry (Cooper gets every team KO in a win), Perfect Night (a 10+ game day with no losses) and Board Cleared (finish every challenge in a week). Each one shows its progress (like 49 / 50). **UP NEXT** lists the ones you're closest to, **UNLOCKED** lists what you've earned, and the category chips filter the rest. Achievements are worked out from your games, so they're the same on every device. Each device remembers which ones it has already shown. When a new version adds achievements, the ones you'd already earned are marked as seen, with a single "new achievements" note instead of a pop-up for each.
+- **Trophy shelf:** every achievement as a trophy on four shelves (platinum, gold, silver, bronze). Earned trophies come first; locked ones are grey. Hover or long-press one to see how it's won.
+- **Sticker book:** a round sticker for every month you've played, gold for 70%+, silver 60%+, bronze 50%+ and red for a losing month, with ★ for a six-stock month, 🔥 for a 10-win run and 💯 for 100 games.
+- **171 achievements** in bronze, silver, gold and platinum, across ten categories: wins, streaks, six-stocks, fighters, duos, KOs, sessions, stages and items, challenges, and fun. 71 were added in this update, including 1,000 wins, 65% over 200 games, rubber matches, revenge wins, stay-or-switch wins, winning nights, 25-win streaks, Friday the 13th, Valentine's Day, leap day and New Year's Eve. Anything you'd already earned is marked as seen, with one "new achievements" note.
+- **Milestones:** 84 rungs in 15 tracks, each with a progress ring showing how close the next rung is: wins (100–2,000), win streaks (5–40), games played (50–3,000), six-stocks (1–100), best fighter win rate (55–90%), team KOs (100–5,000), roster explored (10–85), duos tried (10–150), stock differential (+25 to +1,000), sessions (10–365), days in a row (3–30), rival wins (5–250), challenges (1–100), close games won (10–100) and winning nights (10–100).
+- **Career milestone banners:** logging your 100th, 250th, 500th… game, or your 50th, 100th, 250th… win, brings up a banner with confetti after the WIN splash.
 
 ## Challenges
 
@@ -156,6 +163,10 @@ Every fighter has a full profile page: a big portrait, record and win rate on yo
 - **Compare:** put two fighters (Cooper's or Nathan's) or two months side by side: games, win rate, stock diff per game, best streak, six-stocks, close games won, KOs per game, 1v1 / 2v2 win rate (or nights played and top fighter for months), most-faced opponent and last played. The better number on each row is highlighted, with a verdict at the bottom.
 - **Picks & duos** (follows the range): best duos ranked as if every duo started with 5 games at your usual doubles rate, so a lucky 1–0 can't outrank a proven duo (raw record shown too); a **hidden gem** for Cooper and for Nathan, a rarely-picked fighter that's beating your usual win rate; and **pick variety**, different fighters per 10 games with a bar for each block of 10.
 - **Fighter usage over time** (follows the range): a stacked chart of each player's top 6 fighters' share of picks per night, week or month (whichever fits the range), hover a column for that period's split.
+- **Decision points** (follows the range, Cooper or Nathan): after a loss, and after a win, does staying on the same fighter or switching win more often in the next game that night? A verdict needs 5+ games each way. Also your record in **rubber matches** (game 3 after going 1–1 with the same opponents on the same night).
+- **Last win clock:** days since each fighter (3+ games) last won, coldest first: green this week, gold this month, red 30+ days, NEVER if it hasn't won yet. Tap one for its profile.
+- **Six-stock rate by fighter** (follows the range): bars for fighters with 5+ games, with a red line at the overall rate.
+- **Season barcode** (follows the range): every night as a stripe, wider for more games, colored by win rate, with a gold top for a six-stock night. Hover a stripe for the night's record.
 - **⇅ ARRANGE** (next to the range chips): reorder the Stats cards by dragging ⠿ or with the arrows, and hide cards you don't use. Remembered on this device.
 - **Record book:** longest win and losing streaks (with dates), most games in a day, best and roughest day (5+ games), most six-stocks in a day, biggest stock haul in a day, Cooper's and Nathan's most KOs in a game, longest session, most days in a row, longest break, most fighters in a day, best month (10+ games) and your first game.
 - **Monthly report card:** pick a month for its letter grade (same S–F scale as the tier list), record, win rate, days played, six-stocks, stocks per game and team KOs per game, each with ▲/▼ against the month before, plus Cooper's and Nathan's mains, best fighter, best duo, most improved fighter and best day.
