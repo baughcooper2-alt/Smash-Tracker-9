@@ -125,7 +125,6 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 - **Shooting stars** streak across the screen on a six-stock.
 - **MVP orb:** a glowing orb and MVP tag next to tonight's best fighter (2+ wins) in TODAY BY FIGHTER.
 - **Rival lightning:** games tagged to a rival get a flickering lightning border in the match log.
-- **Paint-splash tab change:** switching tabs splashes the new tab's color out from where you tapped.
 - **Match log calendar:** 📅 next to the night picker opens a month calendar; days you played are colored by how they went. Tap one to open that night.
 - **Mini scoreboard:** while a session is going (a game in the last 3 hours), every other tab shows a small TONIGHT 5–2 pill with the streak and your fighter. Tap it to jump back to Session.
 - **Reorder favorites:** drag the ★ FAVORITES chips (phone picker) or tiles (computer character select) into the order you want.
@@ -133,12 +132,15 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 - **Swipe to edit:** on a phone, swipe a game in the match log to the left for big **EDIT** and **DELETE** buttons (tap the row to close it).
 - **Play calendar** (Tiers tab): a **GAMES / RECORD** switch. RECORD colors each day by how it went, red for a losing day, green for a winning one, deeper the more lopsided.
 
+## Tab changes
+
+Switching tabs crossfades: the old tab slides a little and fades out while the new one slides in from the side you're heading, and the header, tab bar and info bar stay perfectly still. Browsers without that feature swap the tab at once with a short slide-in. Pages open at the top, and nothing animates if your device asks for reduced motion.
+
 ## Style & theme (🎨 in the header)
 
 Switches saved on this device (light / dark stays on the AUTO button):
 - **Tab patterns:** each tab has its own faint background: grid paper on Stats, dots on Rivals, sunburst on Awards, confetti on Random, chevrons on Tiers and more.
 - **Speed lines:** animated speed lines behind Session (they stop if your device asks for reduced motion).
-- **Paint-splash tab change** (see above).
 - **Broadcast mode** (off by default): an esports-style score bug (LIVE · tonight's record · all-time win rate · streak · rival) and a lower-third that slides in after every game ("GAME 7 · WIN · 3 STOCKS — Bowser def. Terry").
 - **Rival night look:** when a rival is tagged under PLAYING AGAINST the header turns red and black, the background gets a red glow and a RIVAL NIGHT · VS JAKE strip appears.
 - **Champion trim:** during a 5+ win streak every card gets a gold edge, with a gold CHAMPION TRIM strip under the header.
