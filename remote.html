@@ -1000,9 +1000,14 @@
     drawSheet();
   }
   function rivalSet(raw){
-    var r = S.rival, name = String(raw || '').trim().slice(0, 24);
+    var r = S.rival, name = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 24);
     if (!r) return;
     if (!name){ toast('TYPE A NAME FIRST'); return; }
+    // A name already used (ignoring capitals and extra spaces) is that same rival, not a new one.
+    var key = function(n){ return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }, k = key(name), typed = name;
+    var found = (get('players') || []).filter(function(p){ return key(p) === k; })[0]
+      || D.matches.map(function(m){ return m.vs; }).filter(function(v){ return v && key(v) === k; })[0];
+    if (found) name = String(found).trim();
     var players = (get('players') || []).slice();
     if (players.indexOf(name) < 0) players.push(name);
     var M = D.matches.slice();
@@ -1011,7 +1016,7 @@
     var map = Object.assign({}, get('rivalMap') || {}); map[r.key] = name;
     S.rival = null;
     setKv({players:players, vsPlayer:name, rivalAuto:{key:r.key, name:name}, rivalMap:map});
-    buzz(); toast('RIVAL: ' + name.toUpperCase());
+    buzz(); toast((found && found !== typed ? 'SAME RIVAL: ' : 'RIVAL: ') + name.toUpperCase());
     drawSheet();
   }
   function changed(){ rivalWatch(); save(); if (sync) sync.notify(); render(); }
