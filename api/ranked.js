@@ -1,0 +1,404 @@
+// Ranked doubles data: collects real Smash Ultimate doubles results from the start.gg API, rates every duo with
+// Glicko-2 and serves the leaderboard to the tracker. The start.gg key never leaves the server.
+//
+// Environment variables (Vercel → Settings → Environment Variables):
+//   STARTGG_API_KEY            start.gg developer token (start.gg → profile → Developer Settings)
+//   SUPABASE_URL               same project as cloud sync
+//   SUPABASE_SERVICE_ROLE_KEY  server-only key, used to store the collected results (never sent to browsers)
+//   CRON_SECRET                optional; Vercel sends it with the Monday cron call
+//   RANKED_LOOKBACK_DAYS       optional, how far back the first collection goes (default 120)
+//   RANKED_MIN_TEAMS           optional, smallest event collected automatically (default 8 teams)
+//
+// GET  /api/ranked                       → the public leaderboard payload
+// GET  /api/ranked?cron=1                → Monday 6:00 AM ET update (from vercel.json)
+// POST /api/ranked {action:'refresh'}    → update if due (or {force:true} for the manual button)
+// POST /api/ranked {action:'link', slug} → add one start.gg event (or every doubles event of a tournament)
+// POST /api/ranked {action:'player', slug} → look up a start.gg player id from a profile link or user slug
+'use strict';
+const crypto = require('crypto');
+const C = require('../ranked-core.js');
+
+const SSBU = 1386;
+const PRIORITY = ['Midnight Mashers', 'Fusion Academy', 'Doubles With Marquito'];
+const BUDGET_MS = 48000;
+const RETAIN_DAYS = 400;
+const NA_COUNTRIES = ['US', 'CA', 'MX', 'PR'];
+const SOUTH_AMERICA_TZ = /America\/(Sao_Paulo|Argentina|Buenos_Aires|Santiago|Bogota|Lima|Caracas|La_Paz|Montevideo|Asuncion|Guayaquil|Cayenne|Paramaribo|Guyana|Fortaleza|Recife|Belem|Manaus|Cuiaba|Campo_Grande|Porto_Velho|Boa_Vista|Rio_Branco|Araguaina|Maceio|Bahia|Santarem|Noronha|Punta_Arenas)/;
+
+const env = process.env;
+const LOOKBACK_DAYS = Number(env.RANKED_LOOKBACK_DAYS) || 120;
+const MIN_TEAMS = Number(env.RANKED_MIN_TEAMS) || 8;
+
+// ---------- storage: one Supabase table, three rows (raw results, public payload, run lock) ----------
+function store() {
+  if (env.RANKED_LOCAL_STORE) {
+    // Local testing only: a folder of JSON files instead of Supabase.
+    const fs = require('fs'), path = require('path');
+    return {
+      ok: true,
+      get: async (id) => { try { return JSON.parse(fs.readFileSync(path.join(env.RANKED_LOCAL_STORE, id + '.json'), 'utf8')); } catch (e) { return null; } },
+      put: async (id, data) => { fs.mkdirSync(env.RANKED_LOCAL_STORE, {recursive: true}); fs.writeFileSync(path.join(env.RANKED_LOCAL_STORE, id + '.json'), JSON.stringify(data)); }
+    };
+  }
+  const url = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '';
+  if (!url || !key) return {ok: false, get: async () => null, put: async () => { throw new Error('Supabase service key not set'); }};
+  const h = {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'};
+  return {
+    ok: true,
+    get: async (id) => {
+      const r = await fetch(url + '/rest/v1/ranked_store?select=data&id=eq.' + encodeURIComponent(id), {headers: h});
+      if (!r.ok) throw new Error('Storage read failed (' + r.status + '). Run the ranked part of supabase/schema.sql.');
+      const rows = await r.json();
+      return rows[0] ? rows[0].data : null;
+    },
+    put: async (id, data) => {
+      const r = await fetch(url + '/rest/v1/ranked_store?on_conflict=id', {method: 'POST', headers: {...h, Prefer: 'resolution=merge-duplicates,return=minimal'}, body: JSON.stringify({id, data})});
+      if (!r.ok) throw new Error('Storage write failed (' + r.status + ')');
+    }
+  };
+}
+
+// ---------- start.gg ----------
+function sgKey() { return env.STARTGG_API_KEY || env.STARTGG_TOKEN || ''; }
+let lastCall = 0, calls = 0;
+async function gql(query, variables) {
+  // start.gg allows 80 requests a minute; stay under it.
+  const wait = lastCall + 800 - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    lastCall = Date.now(); calls++;
+    const r = await fetch('https://api.start.gg/gql/alpha', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + sgKey()}, body: JSON.stringify({query, variables})});
+    if (r.status === 429 || (r.status >= 500 && attempt < 2)) { await new Promise(res => setTimeout(res, 3000 * (attempt + 1))); continue; }
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error('start.gg API error ' + r.status + (j && j.message ? ': ' + j.message : ''));
+    if (j.errors && !j.data) throw new Error('start.gg: ' + (j.errors[0] && j.errors[0].message || 'query failed'));
+    if (j.errors && /complexity/i.test(JSON.stringify(j.errors))) throw new Error('start.gg: query too complex');
+    return j.data;
+  }
+  throw new Error('start.gg rate limit');
+}
+
+const Q_TOURNAMENTS = `query($p:Int,$f:TournamentPageFilter,$s:String){ tournaments(query:{page:$p,perPage:40,sortBy:$s,filter:$f}){ pageInfo{totalPages}
+  nodes{ id name slug startAt endAt isOnline countryCode timezone registrationClosesAt isRegistrationOpen url(relative:false)
+    events(filter:{videogameId:[${SSBU}]}){ id name slug type numEntrants state isOnline startAt entryFee teamRosterSize{minPlayers maxPlayers} } } } }`;
+const Q_SETS = `query($id:ID,$p:Int){ event(id:$id){ id sets(page:$p,perPage:30,sortType:STANDARD,filters:{state:[3]}){ pageInfo{totalPages}
+  nodes{ id completedAt winnerId displayScore slots{ entrant{ id name participants{ player{ id gamerTag } } } standing{ stats{ score{ value } } } }
+    games{ winnerId } } } } }`;
+const Q_STANDINGS = `query($id:ID,$p:Int){ event(id:$id){ standings(query:{page:$p,perPage:100}){ pageInfo{totalPages} nodes{ placement entrant{ id participants{ player{ id } } } } } } }`;
+const Q_EVENT = `query($slug:String){ event(slug:$slug){ id name slug type numEntrants state isOnline startAt teamRosterSize{maxPlayers} videogame{id}
+  tournament{ id name slug isOnline countryCode timezone startAt } } }`;
+const Q_TOURNAMENT = `query($slug:String){ tournament(slug:$slug){ id name slug startAt isOnline countryCode timezone
+  events(filter:{videogameId:[${SSBU}]}){ id name slug type numEntrants state isOnline startAt teamRosterSize{maxPlayers} } } }`;
+const Q_PLAYER = `query($slug:String){ user(slug:$slug){ player{ id gamerTag } } }`;
+const Q_PLAYER_ID = `query($id:ID!){ player(id:$id){ id gamerTag } }`;
+
+function isDoubles(e) {
+  const rs = e.teamRosterSize;
+  if (rs && rs.maxPlayers === 2) return true;
+  return e.type === 5 && !rs && /doub|dubs|2v2|duo|dobles|duplas|teams/i.test(e.name || '');
+}
+function prioOf(name) { const n = (name || '').toLowerCase(); return PRIORITY.some(p => n.includes(p.toLowerCase())) ? 2 : 0; }
+function isNA(t) {
+  if (t.countryCode) return NA_COUNTRIES.includes(t.countryCode);
+  return !!(t.timezone && /^America\//.test(t.timezone) && !SOUTH_AMERICA_TZ.test(t.timezone));
+}
+function eventRecord(t, e) {
+  const online = e.isOnline != null ? !!e.isOnline : !!t.isOnline;
+  return {id: e.id, name: e.name, tName: t.name, slug: e.slug || (t.slug + '/event/'), ts: e.startAt || t.startAt, online, na: isNA(t), teams: e.numEntrants || 0, prio: prioOf(t.name) + (isNA(t) ? 1 : 0)};
+}
+
+// ---------- refresh pipeline ----------
+async function refresh(st, raw, opts, deadline) {
+  const now = Math.floor(Date.now() / 1000);
+  raw.queue = raw.queue || []; raw.done = raw.done || {}; raw.events = raw.events || {}; raw.sets = raw.sets || [];
+  raw.players = raw.players || {}; raw.names = raw.names || {}; raw.places = raw.places || []; raw.snaps = raw.snaps || [];
+  // A new update window: discover everything since the last one (with a few days' overlap for late results).
+  // Restarts only for a new Monday slot (or a manual refresh once the last scan finished), never mid-scan.
+  if (!raw.disc || (opts.slot && raw.disc.slot !== opts.slot && raw.disc.done) || (opts.force && raw.disc.done) || (opts.slot && raw.disc.slot == null)) {
+    const from = raw.discoveredTo ? raw.discoveredTo - 3 * 86400 : now - LOOKBACK_DAYS * 86400;
+    raw.disc = {from, to: now, page: 1, prio: 0, upcoming: 1, upList: [], slot: opts.slot || null, done: false};
+  }
+  const left = () => deadline - Date.now();
+  const enqueue = (t, e) => {
+    if (!isDoubles(e) || raw.done[e.id] || raw.queue.some(q => q.id === e.id)) return;
+    if (e.state && e.state !== 'COMPLETED') return;
+    const rec = eventRecord(t, e);
+    if (rec.teams < MIN_TEAMS && !rec.prio) return;
+    raw.events[e.id] = rec;
+    raw.queue.push({id: e.id, prio: rec.prio, teams: rec.teams});
+  };
+  // 1. Priority series by name, then every Smash Ultimate tournament in the window.
+  const d = raw.disc;
+  while (d.prio < PRIORITY.length && left() > 20000) {
+    const data = await gql(Q_TOURNAMENTS, {p: 1, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], name: PRIORITY[d.prio], afterDate: d.from, beforeDate: d.to}});
+    (data.tournaments.nodes || []).forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
+    d.prio++;
+  }
+  while (d.page && left() > 20000) {
+    const data = await gql(Q_TOURNAMENTS, {p: d.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: d.from, beforeDate: d.to}});
+    const T = data.tournaments, nodes = T.nodes || [];
+    nodes.forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
+    d.page = nodes.length && d.page < (T.pageInfo.totalPages || 0) ? d.page + 1 : 0;
+  }
+  // 2. Upcoming doubles events for the calendar (next 60 days).
+  while (d.upcoming && left() > 20000) {
+    const data = await gql(Q_TOURNAMENTS, {p: d.upcoming, s: 'startAt asc', f: {upcoming: true, videogameIds: [SSBU], afterDate: now - 3600, beforeDate: now + 45 * 86400}});
+    const T = data.tournaments, nodes = T.nodes || [];
+    nodes.forEach(t => (t.events || []).forEach(e => {
+      if (!isDoubles(e)) return;
+      d.upList.push({id: e.id, tid: t.id, name: t.name, event: e.name, url: t.url || ('https://www.start.gg/' + t.slug), slug: e.slug, start: e.startAt || t.startAt,
+        regClose: t.registrationClosesAt || null, regOpen: !!t.isRegistrationOpen, online: e.isOnline != null ? !!e.isOnline : !!t.isOnline, na: isNA(t),
+        fee: e.entryFee != null ? e.entryFee : null, teams: e.numEntrants || 0, prio: prioOf(t.name)});
+    }));
+    d.upcoming = nodes.length && d.upcoming < Math.min(20, T.pageInfo.totalPages || 0) ? d.upcoming + 1 : 0;
+  }
+  if (d.upcoming === 0 && !d.upDone) {
+    // The generic scan only reaches the next week or so; name searches find doubles further out.
+    d.upNames = d.upNames || 0;
+    const names = PRIORITY.concat(['Doubles', 'Dubs', '2v2']);
+    while (d.upNames < names.length) {
+      if (left() < 20000) return raw;
+      const name = names[d.upNames++];
+      const data = await gql(Q_TOURNAMENTS, {p: 1, s: 'startAt asc', f: {upcoming: true, videogameIds: [SSBU], name, afterDate: now - 3600, beforeDate: now + 60 * 86400}});
+      (data.tournaments.nodes || []).forEach(t => (t.events || []).forEach(e => {
+        if (!isDoubles(e) || d.upList.some(u => u.id === e.id)) return;
+        d.upList.push({id: e.id, tid: t.id, name: t.name, event: e.name, url: t.url || ('https://www.start.gg/' + t.slug), slug: e.slug, start: e.startAt || t.startAt,
+          regClose: t.registrationClosesAt || null, regOpen: !!t.isRegistrationOpen, online: e.isOnline != null ? !!e.isOnline : !!t.isOnline, na: isNA(t),
+          fee: e.entryFee != null ? e.entryFee : null, teams: e.numEntrants || 0, prio: prioOf(t.name)});
+      }));
+    }
+    d.upDone = true;
+    raw.upcoming = d.upList.filter(u => (u.start || 0) >= now - 86400 && (u.start || 0) <= now + 60 * 86400).sort((a, b) => (b.prio - a.prio) || (b.na - a.na) || (b.teams - a.teams) || (a.start - b.start)).slice(0, 80).sort((a, b) => a.start - b.start);
+  }
+  if (!d.page && d.prio >= PRIORITY.length && d.upDone && !d.done) { raw.discoveredTo = d.to; d.done = true; }
+  // 3. Results: linked events first, then the priority series, North America, then the biggest events.
+  raw.queue.sort((a, b) => ((b.linked ? 10 : 0) + b.prio - (a.linked ? 10 : 0) - a.prio) || (b.teams - a.teams));
+  while (raw.queue.length && left() > 12000) {
+    const q = raw.queue[0];
+    await collectEvent(raw, q, deadline);
+    if (q.page === -1) { raw.queue.shift(); raw.done[q.id] = now; }
+  }
+  return raw;
+}
+
+function teamOf(entrant) {
+  const ps = (entrant && entrant.participants || []).map(p => p.player && p.player.id).filter(Boolean);
+  return ps.length === 2 && ps[0] !== ps[1] ? C.duoKey(ps[0], ps[1]) : null;
+}
+async function collectEvent(raw, q, deadline) {
+  q.page = q.page || 1;
+  while (q.page > 0 && deadline - Date.now() > 8000) {
+    const data = await gql(Q_SETS, {id: q.id, p: q.page});
+    const ev = data.event;
+    if (!ev) { q.page = -1; return; }
+    const S = ev.sets || {nodes: [], pageInfo: {totalPages: 0}}, info = raw.events[q.id] || {ts: 0};
+    (S.nodes || []).forEach(s => {
+      if (!s.slots || s.slots.length !== 2 || !s.winnerId) return;
+      if (/DQ/i.test(s.displayScore || '')) return;
+      const sc = s.slots.map(x => x.standing && x.standing.stats && x.standing.stats.score ? x.standing.stats.score.value : null);
+      if (sc.some(v => v != null && v < 0)) return;
+      const ka = teamOf(s.slots[0].entrant), kb = teamOf(s.slots[1].entrant);
+      if (!ka || !kb || ka === kb) return;
+      const ea = s.slots[0].entrant.id, eb = s.slots[1].entrant.id;
+      const w = s.winnerId === ea ? 0 : s.winnerId === eb ? 1 : -1;
+      if (w < 0) return;
+      let ga = sc[0], gb = sc[1];
+      if (ga == null || gb == null) { ga = (s.games || []).filter(x => x.winnerId === ea).length; gb = (s.games || []).filter(x => x.winnerId === eb).length; }
+      // Some brackets report only the winner (e.g. "W - L"); the set still counts, the game score doesn't.
+      if (!(ga >= 0) || !(gb >= 0)) { ga = 0; gb = 0; }
+      const first = (s.games || [])[0], g1 = first ? (first.winnerId === ea ? 0 : first.winnerId === eb ? 1 : -1) : -1;
+      const ts = s.completedAt || info.ts;
+      raw.sets.push([ts, ka, kb, w, q.id, ga, gb, g1, s.id]);
+      [s.slots[0].entrant, s.slots[1].entrant].forEach((en, i) => {
+        (en.participants || []).forEach(p => { if (p.player) raw.players[p.player.id] = p.player.gamerTag; });
+        const k = i ? kb : ka, prev = raw.names[k];
+        if (!prev || prev[1] <= ts) raw.names[k] = [en.name, ts];
+      });
+    });
+    q.page = S.nodes && S.nodes.length && q.page < (S.pageInfo.totalPages || 0) ? q.page + 1 : 0;
+  }
+  if (q.page !== 0) return;
+  // Final placements.
+  let p = 1;
+  while (p && deadline - Date.now() > 4000) {
+    const data = await gql(Q_STANDINGS, {id: q.id, p});
+    const St = data.event && data.event.standings;
+    if (!St) break;
+    (St.nodes || []).forEach(n => { const k = teamOf(n.entrant); if (k) raw.places.push([q.id, k, n.placement]); });
+    p = St.nodes && St.nodes.length && p < (St.pageInfo.totalPages || 0) ? p + 1 : 0;
+  }
+  q.page = -1;
+}
+
+// ---------- public payload ----------
+function buildPublic(raw, meta) {
+  const now = Math.floor(Date.now() / 1000), cut = now - RETAIN_DAYS * 86400;
+  // Drop old sets and duplicates (an event collected twice keeps one copy of each set).
+  const seen = new Set();
+  raw.sets = raw.sets.filter(s => s[0] >= cut && !seen.has(s[8]) && seen.add(s[8]));
+  const usedEv = new Set(raw.sets.map(s => s[4]));
+  Object.keys(raw.done || {}).forEach(id => { if (raw.done[id] < cut) delete raw.done[id]; });
+  const pSeen = new Set();
+  raw.places = raw.places.filter(p => { const k = p[0] + '|' + p[1]; if (pSeen.has(k) || !usedEv.has(p[0])) return false; pSeen.add(k); return true; });
+  Object.keys(raw.events).forEach(id => { if (!usedEv.has(Number(id)) && !raw.queue.some(q => String(q.id) === id)) delete raw.events[id]; });
+  const rated = C.rateTeams(raw.sets.map(s => ({ts: s[0], a: s[1], b: s[2], w: s[3] === 0 ? s[1] : s[2]})), {histWeeks: 12});
+  const keys = Object.keys(rated.teams), idx = {};
+  keys.forEach((k, i) => { idx[k] = i; });
+  const evIds = Array.from(usedEv), evIdx = {};
+  evIds.forEach((id, i) => { evIdx[id] = i; });
+  const players = {};
+  const teams = keys.map(k => {
+    const t = rated.teams[k], [p1, p2] = k.split('-');
+    players[p1] = raw.players[p1] || '?'; players[p2] = raw.players[p2] || '?';
+    return [k, p1, p2, (raw.names[k] || [''])[0], Math.round(t.r), Math.round(t.rd), t.peak == null ? null : Math.round(t.peak), t.hist.map(h => [Math.round(h[0] / 1000), h[1]])];
+  });
+  const events = evIds.map(id => { const e = raw.events[id] || {}; return [id, e.name || '', e.tName || '', e.slug || '', e.ts || 0, e.online ? 1 : 0, e.na ? 1 : 0, e.teams || 0, e.prio || 0]; });
+  const sets = raw.sets.map(s => [s[0], idx[s[1]], idx[s[2]], s[3], evIdx[s[4]], s[5], s[6], s[7]]);
+  const places = raw.places.filter(p => idx[p[1]] != null).map(p => [evIdx[p[0]], idx[p[1]], p[2]]);
+  const tournaments = new Set(evIds.map(id => (raw.events[id] || {}).tName)).size;
+  return {meta: {...meta, tournaments, events: evIds.length, teams: keys.length, sets: sets.length, queue: raw.queue.length,
+    discovering: !!(raw.disc && !raw.disc.done), lookbackDays: LOOKBACK_DAYS, minTeams: MIN_TEAMS,
+    priority: PRIORITY, snaps: (raw.snaps || []).slice(-26)}, teams, players, events, sets, places, upcoming: raw.upcoming || []};
+}
+
+// ---------- handler ----------
+function send(res, code, obj, cache) {
+  res.statusCode = code;
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', cache || 'no-store');
+  res.end(JSON.stringify(obj));
+}
+async function readBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch (e) { return {}; } }
+  return await new Promise(resolve => {
+    let b = ''; req.on('data', c => { b += c; if (b.length > 1e5) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch (e) { resolve({}); } });
+    req.on('error', () => resolve({}));
+  });
+}
+
+async function runUpdate(S, req, opts) {
+  const started = Date.now(), deadline = started + BUDGET_MS;
+  const lock = await S.get('lock');
+  if (lock && lock.until > Date.now() && lock.token !== opts.token) return {status: 'busy'};
+  const token = opts.token || crypto.randomBytes(12).toString('hex');
+  await S.put('lock', {until: Date.now() + BUDGET_MS + 15000, token});
+  let raw = (await S.get('raw')) || {}, pub = await S.get('public'), error = null;
+  const prevMeta = (pub && pub.meta) || {};
+  calls = 0;
+  try {
+    if (opts.link) await linkEvent(raw, opts.link);
+    await refresh(null, raw, {slot: opts.slot, force: opts.force}, deadline);
+  } catch (e) { error = String(e && e.message || e); }
+  const busy = !!(raw.queue && raw.queue.length || (raw.disc && !raw.disc.done));
+  const nowMs = Date.now();
+  // Weekly leaderboard snapshot once a full update has finished.
+  if (!busy && !error && opts.slot) {
+    raw.snaps = (raw.snaps || []).filter(x => x.slot !== opts.slot);
+    const tmp = buildPublic(raw, {});
+    const U = C.unpack(tmp), B = C.benchmark(U, 5);
+    raw.snaps.push({slot: opts.slot, at: nowMs, teams: U.teams.length, bench: B.size, median: B.median == null ? null : Math.round(B.median),
+      p75: B.sorted.length ? Math.round(C.quantile(B.sorted, 0.75)) : null, p90: B.sorted.length ? Math.round(C.quantile(B.sorted, 0.9)) : null,
+      top: B.list.slice().sort((a, b) => b.r - a.r).slice(0, 10).map(t => [t.key, t.r])});
+  }
+  const meta = {
+    status: error ? 'error' : busy ? 'collecting' : 'ok',
+    error: error || null, errorAt: error ? nowMs : null,
+    refreshedAt: error ? (prevMeta.refreshedAt || null) : (busy ? (prevMeta.refreshedAt || null) : nowMs),
+    slot: busy || error ? (prevMeta.slot || null) : (opts.slot || prevMeta.slot || null),
+    lastRunAt: nowMs, apiCalls: calls, apiOk: !error, collectingSince: busy ? (prevMeta.collectingSince || started) : null
+  };
+  if (!raw.sets && pub) {
+    // Nothing collected (key missing or API down): keep the last payload, only the status changes.
+    pub.meta = {...pub.meta, ...meta, refreshedAt: prevMeta.refreshedAt || null};
+  } else pub = buildPublic(raw, meta);
+  await S.put('raw', raw);
+  await S.put('public', pub);
+  await S.put('lock', {until: 0, token: ''});
+  // Large first collections take several runs; hand the rest to a fresh invocation.
+  if (busy && !error && (opts.hop || 0) < 80 && req && req.headers && req.headers.host) {
+    const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
+    await S.put('lock', {until: Date.now() + 20000, token: next});
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 2500);
+    try { await fetch(proto + '://' + req.headers.host + '/api/ranked', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'continue', token: next, hop: (opts.hop || 0) + 1, slot: opts.slot}), signal: ctl.signal}); } catch (e) {}
+  }
+  return {status: meta.status, meta: pub.meta};
+}
+
+async function linkEvent(raw, slug) {
+  const clean = String(slug || '').trim().replace(/^https?:\/\/(www\.)?(start\.gg|smash\.gg)\//i, '').replace(/\/(overview|standings|brackets).*$/, '').replace(/\/+$/, '');
+  if (!/^tournament\/[\w-]+(\/event\/[\w-]+)?$/i.test(clean)) throw new Error('Paste a start.gg tournament or event link');
+  raw.queue = raw.queue || []; raw.events = raw.events || {}; raw.done = raw.done || {};
+  const add = (t, e) => {
+    if (!isDoubles(e)) return 0;
+    raw.events[e.id] = eventRecord(t, e);
+    delete raw.done[e.id];
+    raw.queue = raw.queue.filter(q => q.id !== e.id);
+    raw.queue.unshift({id: e.id, prio: 9, teams: e.numEntrants || 0, linked: true});
+    return 1;
+  };
+  let n = 0;
+  if (/\/event\//.test(clean)) {
+    const d = await gql(Q_EVENT, {slug: clean});
+    if (!d.event) throw new Error('Event not found on start.gg');
+    if (d.event.videogame && d.event.videogame.id !== SSBU) throw new Error('That event is not Smash Ultimate');
+    n = add(d.event.tournament, d.event);
+  } else {
+    const d = await gql(Q_TOURNAMENT, {slug: clean});
+    if (!d.tournament) throw new Error('Tournament not found on start.gg');
+    (d.tournament.events || []).forEach(e => { n += add(d.tournament, e); });
+  }
+  if (!n) throw new Error('No Smash Ultimate doubles event found there');
+}
+
+module.exports = async (req, res) => {
+  const S = store();
+  try {
+    const url = new URL(req.url, 'http://x'), q = url.searchParams;
+    if (req.method === 'GET' && !q.get('cron')) {
+      const pub = await S.get('public');
+      const missing = [];
+      if (!sgKey()) missing.push('STARTGG_API_KEY');
+      if (!S.ok) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+      return send(res, 200, pub ? {...pub, meta: {...pub.meta, missing}} : {meta: {status: missing.length ? 'setup' : 'empty', missing}, teams: [], sets: [], events: [], places: [], players: {}, upcoming: []}, 'public, max-age=60, s-maxage=300');
+    }
+    if (!sgKey() || !S.ok) return send(res, 503, {error: 'Ranked data is not set up: add STARTGG_API_KEY and SUPABASE_SERVICE_ROLE_KEY in Vercel, then redeploy.'});
+    const slot = Math.floor(C.lastUpdateSlot(Date.now()));
+    const pub = await S.get('public'), meta = (pub && pub.meta) || {};
+    const due = !meta.slot || meta.slot < slot;
+    if (req.method === 'GET') {
+      // Vercel cron. Runs at 10:00 and 11:00 UTC on Mondays; only the one that lands after 6:00 AM ET does any work.
+      if (env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + env.CRON_SECRET) return send(res, 401, {error: 'unauthorized'});
+      if (!due && !meta.queue) return send(res, 200, {status: 'up to date'});
+      return send(res, 200, await runUpdate(S, req, {slot}));
+    }
+    if (req.method !== 'POST') return send(res, 405, {error: 'method not allowed'});
+    const body = await readBody(req), action = body.action || 'refresh';
+    if (action === 'player') {
+      const raw = String(body.slug || '').trim().replace(/^https?:\/\/(www\.)?(start\.gg|smash\.gg)\//i, '').replace(/\/+$/, '');
+      if (/^\d+$/.test(raw)) { const d = await gql(Q_PLAYER_ID, {id: raw}); return send(res, d.player ? 200 : 404, d.player ? {id: String(d.player.id), tag: d.player.gamerTag} : {error: 'Player not found'}); }
+      const m = raw.match(/^(?:user\/)?([0-9a-f]{6,12})(?:\/.*)?$/i);
+      if (!m) return send(res, 400, {error: 'Paste a start.gg profile link (start.gg/user/…) or a player id'});
+      const d = await gql(Q_PLAYER, {slug: 'user/' + m[1]});
+      const p = d.user && d.user.player;
+      return send(res, p ? 200 : 404, p ? {id: String(p.id), tag: p.gamerTag} : {error: 'Player not found'});
+    }
+    if (action === 'continue') {
+      const lock = await S.get('lock');
+      if (!lock || !body.token || lock.token !== body.token) return send(res, 403, {error: 'stale continuation'});
+      return send(res, 200, await runUpdate(S, req, {token: body.token, hop: Number(body.hop) || 0, slot: body.slot || meta.slot}));
+    }
+    if (action === 'link') {
+      return send(res, 200, await runUpdate(S, req, {link: body.slug, slot: meta.slot || slot}));
+    }
+    // refresh: when an update is due, when results are still being collected, or (manual button) at most every 15 minutes.
+    const recent = meta.lastRunAt && Date.now() - meta.lastRunAt < 15 * 60e3;
+    if (!due && !meta.queue && !meta.discovering && !(body.force && !recent)) return send(res, 200, {status: 'up to date', meta});
+    return send(res, 200, await runUpdate(S, req, {force: !!body.force && !due, slot}));
+  } catch (e) {
+    return send(res, 500, {error: String(e && e.message || e)});
+  }
+};
+module.exports._test = {isDoubles, isNA, buildPublic, refresh, collectEvent, linkEvent, teamOf};

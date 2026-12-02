@@ -1,6 +1,6 @@
-const CACHE = 'smash-tracker-v51';
+const CACHE = 'smash-tracker-v52';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './roster-seed.json',
-  './remote.html', './sync.js', './fx.js', './photolog.js', './vendor/supabase.js', './vendor/qrcode.js',
+  './remote.html', './sync.js', './fx.js', './photolog.js', './ranked-core.js', './ranked.js', './vendor/supabase.js', './vendor/qrcode.js',
   './fonts/mplus1p-500.woff2', './fonts/mplus1p-700.woff2', './fonts/mplus1p-800.woff2', './fonts/mplus1p-900.woff2'];
 
 self.addEventListener('install', (e) => {

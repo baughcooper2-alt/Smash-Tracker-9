@@ -66,3 +66,16 @@ begin
     alter publication supabase_realtime add table public.smash_kv;
   end if;
 end $$;
+
+-- ---------- Ranked doubles (the Ranked tab) ----------
+-- Collected start.gg tournament results and the public leaderboard. Only the server function
+-- (/api/ranked, using the service role key) reads and writes this table; browsers never touch it.
+create table if not exists public.ranked_store (
+  id         text        primary key,
+  data       jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.ranked_store enable row level security;
+-- No policies on purpose: with row level security on and no policies, the anon and signed-in roles
+-- can't read or write it. The service role bypasses row level security.
+revoke all on public.ranked_store from anon, authenticated;
