@@ -22,7 +22,10 @@ const C = require('../ranked-core.js');
 const SSBU = 1386;
 const PRIORITY = ['Midnight Mashers', 'Fusion Academy', 'Doubles With Marquito'];
 const BUDGET_MS = Number(process.env.RANKED_BUDGET_MS) || 48000;
-const RETAIN_DAYS = 400;
+const PUBLIC_DAYS = 365;      // sets and placements sent to browsers (all-time records and ratings use everything)
+const SSBU_LAUNCH = Math.floor(Date.parse('2018-12-01T00:00:00Z') / 1000);
+const BACKFILL_FLOOR = Math.floor(Date.parse(process.env.RANKED_BACKFILL_FROM || '2018-12-01') / 1000) || SSBU_LAUNCH;
+const BACKFILL_STEP = 30 * 86400;
 const BUCKET = 'ranked';
 const NA_COUNTRIES = ['US', 'CA', 'MX', 'PR'];
 const SOUTH_AMERICA_TZ = /America\/(Sao_Paulo|Argentina|Buenos_Aires|Santiago|Bogota|Lima|Caracas|La_Paz|Montevideo|Asuncion|Guayaquil|Cayenne|Paramaribo|Guyana|Fortaleza|Recife|Belem|Manaus|Cuiaba|Campo_Grande|Porto_Velho|Boa_Vista|Rio_Branco|Araguaina|Maceio|Bahia|Santarem|Noronha|Punta_Arenas)/;
@@ -134,40 +137,48 @@ async function refresh(st, raw, opts, deadline) {
   if (!raw.disc || (opts.slot && raw.disc.slot !== opts.slot && raw.disc.done) || (opts.force && raw.disc.done) || (opts.slot && raw.disc.slot == null)) {
     const from = raw.discoveredTo ? raw.discoveredTo - 3 * 86400 : now - LOOKBACK_DAYS * 86400;
     raw.disc = {from, to: now, page: 1, prio: 0, upcoming: 1, upList: [], slot: opts.slot || null, done: false};
+    if (!raw.firstFrom) raw.firstFrom = from;
   }
   const left = () => deadline - Date.now();
-  const enqueue = (t, e) => {
+  const enqueue = (t, e, back) => {
     if (!isDoubles(e) || raw.done[e.id] || raw.queue.some(q => q.id === e.id)) return;
     if (e.state && e.state !== 'COMPLETED') return;
     const rec = eventRecord(t, e);
     if (rec.teams < MIN_TEAMS && !rec.prio) return;
     raw.events[e.id] = rec;
-    raw.queue.push({id: e.id, prio: rec.prio, teams: rec.teams});
+    raw.queue.push({id: e.id, prio: rec.prio, teams: rec.teams, ...(back ? {back: true} : {})});
   };
   // 1. Priority series by name, then every Smash Ultimate tournament in the window.
   const d = raw.disc;
   while (d.prio < PRIORITY.length && left() > 20000) {
     const data = await gql(Q_TOURNAMENTS, {p: 1, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], name: PRIORITY[d.prio], afterDate: d.from, beforeDate: d.to}});
-    (data.tournaments.nodes || []).forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
+    ((data.tournaments || {}).nodes || []).forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
     d.prio++;
   }
+  // start.gg sometimes won't serve a deep page (it answers null). Then the search restarts just below the oldest
+  // tournament already seen, so nothing in between is skipped.
   while (d.page && left() > 20000) {
-    const data = await gql(Q_TOURNAMENTS, {p: d.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: d.from, beforeDate: d.to}});
-    const T = data.tournaments, nodes = T.nodes || [];
-    nodes.forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
-    d.page = nodes.length && d.page < (T.pageInfo.totalPages || 0) ? d.page + 1 : 0;
+    const data = await gql(Q_TOURNAMENTS, {p: d.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: d.from, beforeDate: d.upper || d.to}});
+    const T = data.tournaments;
+    if (!T) {
+      if (d.minSeen && d.minSeen > d.from && d.minSeen < (d.upper || d.to) && (d.restarts = (d.restarts || 0) + 1) < 50) { d.upper = d.minSeen + 1; d.page = 1; continue; }
+      d.page = 0; break;
+    }
+    const nodes = T.nodes || [];
+    nodes.forEach(t => { if (t.startAt) d.minSeen = Math.min(d.minSeen || Infinity, t.startAt); (t.events || []).forEach(e => enqueue(t, e)); });
+    d.page = nodes.length && d.page < ((T.pageInfo || {}).totalPages || 0) ? d.page + 1 : 0;
   }
   // 2. Upcoming doubles events for the calendar (next 60 days).
   while (d.upcoming && left() > 20000) {
     const data = await gql(Q_TOURNAMENTS, {p: d.upcoming, s: 'startAt asc', f: {upcoming: true, videogameIds: [SSBU], afterDate: now - 3600, beforeDate: now + 45 * 86400}});
-    const T = data.tournaments, nodes = T.nodes || [];
+    const T = data.tournaments || {nodes: [], pageInfo: {}}, nodes = T.nodes || [];
     nodes.forEach(t => (t.events || []).forEach(e => {
       if (!isDoubles(e)) return;
       d.upList.push({id: e.id, tid: t.id, name: t.name, event: e.name, url: t.url || ('https://www.start.gg/' + t.slug), slug: e.slug, start: e.startAt || t.startAt,
         regClose: t.registrationClosesAt || null, regOpen: !!t.isRegistrationOpen, online: e.isOnline != null ? !!e.isOnline : !!t.isOnline, na: isNA(t),
         fee: e.entryFee != null ? e.entryFee : null, teams: e.numEntrants || 0, prio: prioOf(t.name)});
     }));
-    d.upcoming = nodes.length && d.upcoming < Math.min(20, T.pageInfo.totalPages || 0) ? d.upcoming + 1 : 0;
+    d.upcoming = nodes.length && d.upcoming < Math.min(20, (T.pageInfo || {}).totalPages || 0) ? d.upcoming + 1 : 0;
   }
   if (d.upcoming === 0 && !d.upDone) {
     // The generic scan only reaches the next week or so; name searches find doubles further out.
@@ -177,7 +188,7 @@ async function refresh(st, raw, opts, deadline) {
       if (left() < 20000) return raw;
       const name = names[d.upNames++];
       const data = await gql(Q_TOURNAMENTS, {p: 1, s: 'startAt asc', f: {upcoming: true, videogameIds: [SSBU], name, afterDate: now - 3600, beforeDate: now + 60 * 86400}});
-      (data.tournaments.nodes || []).forEach(t => (t.events || []).forEach(e => {
+      ((data.tournaments || {}).nodes || []).forEach(t => (t.events || []).forEach(e => {
         if (!isDoubles(e) || d.upList.some(u => u.id === e.id)) return;
         d.upList.push({id: e.id, tid: t.id, name: t.name, event: e.name, url: t.url || ('https://www.start.gg/' + t.slug), slug: e.slug, start: e.startAt || t.startAt,
           regClose: t.registrationClosesAt || null, regOpen: !!t.isRegistrationOpen, online: e.isOnline != null ? !!e.isOnline : !!t.isOnline, na: isNA(t),
@@ -187,13 +198,33 @@ async function refresh(st, raw, opts, deadline) {
     d.upDone = true;
     raw.upcoming = d.upList.filter(u => (u.start || 0) >= now - 86400 && (u.start || 0) <= now + 60 * 86400).sort((a, b) => (b.prio - a.prio) || (b.na - a.na) || (b.teams - a.teams) || (a.start - b.start)).slice(0, 80).sort((a, b) => a.start - b.start);
   }
-  if (!d.page && d.prio >= PRIORITY.length && d.upDone && !d.done) { raw.discoveredTo = d.to; d.done = true; }
+  if (!d.page && d.prio >= PRIORITY.length && d.upDone && !d.done) { raw.discoveredTo = d.to; d.done = true; d.upper = null; d.minSeen = null; }
   // 3. Results: linked events first, then the priority series, North America, then the biggest events.
-  raw.queue.sort((a, b) => ((b.linked ? 10 : 0) + b.prio - (a.linked ? 10 : 0) - a.prio) || (b.teams - a.teams));
+  raw.queue.sort((a, b) => ((a.back ? 1 : 0) - (b.back ? 1 : 0)) || ((b.linked ? 10 : 0) + b.prio - (a.linked ? 10 : 0) - a.prio) || (b.teams - a.teams));
   while (raw.queue.length && left() > 12000) {
     const q = raw.queue[0];
     await collectEvent(raw, q, deadline);
     if (q.page === -1) { raw.queue.shift(); raw.done[q.id] = now; }
+  }
+  // 4. All-time backfill: once everything current is in, walk back a month at a time to Smash Ultimate's launch,
+  //    newest first. Each month's events are collected before the next month is searched.
+  if (d.done && !raw.queue.length) {
+    const b = raw.back || (raw.back = {to: raw.firstFrom || d.from, page: 1, finished: false});
+    while (!b.finished && !raw.queue.length && left() > 20000) {
+      const from = Math.max(BACKFILL_FLOOR, b.to - BACKFILL_STEP), upper = b.upper || b.to;
+      const data = await gql(Q_TOURNAMENTS, {p: b.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: from, beforeDate: upper}});
+      const T = data.tournaments;
+      if (!T && b.minSeen && b.minSeen > from && b.minSeen < upper) { b.upper = b.minSeen + 1; b.page = 1; continue; }
+      const nodes = (T && T.nodes) || [];
+      nodes.forEach(t => { if (t.startAt) b.minSeen = Math.min(b.minSeen || Infinity, t.startAt); (t.events || []).forEach(e => enqueue(t, e, true)); });
+      if (T && nodes.length && b.page < ((T.pageInfo || {}).totalPages || 0)) b.page++;
+      else { b.to = from; b.page = 1; b.upper = null; b.minSeen = null; if (from <= BACKFILL_FLOOR) b.finished = true; }
+    }
+    while (raw.queue.length && left() > 12000) {
+      const q = raw.queue[0];
+      await collectEvent(raw, q, deadline);
+      if (q.page === -1) { raw.queue.shift(); raw.done[q.id] = now; }
+    }
   }
   return raw;
 }
@@ -249,36 +280,54 @@ async function collectEvent(raw, q, deadline) {
 
 // ---------- public payload ----------
 function buildPublic(raw, meta) {
-  const now = Math.floor(Date.now() / 1000), cut = now - RETAIN_DAYS * 86400;
-  // Drop old sets and duplicates (an event collected twice keeps one copy of each set).
+  const now = Math.floor(Date.now() / 1000), cut = now - PUBLIC_DAYS * 86400;
+  // Everything collected is kept for all-time ratings and records; only duplicates are dropped
+  // (an event collected twice keeps one copy of each set).
   const seen = new Set();
-  raw.sets = raw.sets.filter(s => s[0] >= cut && !seen.has(s[8]) && seen.add(s[8]));
-  const usedEv = new Set(raw.sets.map(s => s[4]));
-  Object.keys(raw.done || {}).forEach(id => { if (raw.done[id] < cut) delete raw.done[id]; });
+  raw.sets = raw.sets.filter(s => !seen.has(s[8]) && seen.add(s[8]));
+  const allEv = new Set(raw.sets.map(s => s[4]));
   const pSeen = new Set();
-  raw.places = raw.places.filter(p => { const k = p[0] + '|' + p[1]; if (pSeen.has(k) || !usedEv.has(p[0])) return false; pSeen.add(k); return true; });
-  Object.keys(raw.events).forEach(id => { if (!usedEv.has(Number(id)) && !raw.queue.some(q => String(q.id) === id)) delete raw.events[id]; });
+  raw.places = raw.places.filter(p => { const k = p[0] + '|' + p[1]; if (pSeen.has(k) || !allEv.has(p[0])) return false; pSeen.add(k); return true; });
+  Object.keys(raw.events).forEach(id => { if (!allEv.has(Number(id)) && !raw.queue.some(q => String(q.id) === id)) delete raw.events[id]; });
   const rated = C.rateTeams(raw.sets.map(s => ({ts: s[0], a: s[1], b: s[2], w: s[3] === 0 ? s[1] : s[2]})), {histWeeks: 12});
-  const keys = Object.keys(rated.teams), idx = {};
+  // All-time record per duo: wins, losses, events, last set, best finish.
+  const agg = {};
+  const A = (k) => agg[k] || (agg[k] = {w: 0, l: 0, ev: new Set(), last: 0, best: null});
+  raw.sets.forEach(s => { const a = A(s[1]), b = A(s[2]); if (s[3] === 0) { a.w++; b.l++; } else { b.w++; a.l++; } a.ev.add(s[4]); b.ev.add(s[4]); a.last = Math.max(a.last, s[0]); b.last = Math.max(b.last, s[0]); });
+  raw.places.forEach(p => { const a = agg[p[1]]; if (a && (a.best == null || p[2] < a.best)) a.best = p[2]; });
+  // Browsers get recent sets in detail (for 30/90-day, online/offline and region filters) and every duo that
+  // played recently or has 5+ sets all-time.
+  const recent = raw.sets.filter(s => s[0] >= cut);
+  const active = new Set(); recent.forEach(s => { active.add(s[1]); active.add(s[2]); });
+  const keys = Object.keys(rated.teams).filter(k => active.has(k) || (agg[k] && agg[k].w + agg[k].l >= 5)), idx = {};
   keys.forEach((k, i) => { idx[k] = i; });
+  const pubSets = recent.filter(s => idx[s[1]] != null && idx[s[2]] != null);
+  const usedEv = new Set(pubSets.map(s => s[4]));
   const evIds = Array.from(usedEv), evIdx = {};
   evIds.forEach((id, i) => { evIdx[id] = i; });
   const players = {};
   const teams = keys.map(k => {
-    const t = rated.teams[k], [p1, p2] = k.split('-');
+    const t = rated.teams[k], [p1, p2] = k.split('-'), g = agg[k] || {w: 0, l: 0, ev: new Set(), last: 0, best: null};
     players[p1] = raw.players[p1] || '?'; players[p2] = raw.players[p2] || '?';
-    return [k, p1, p2, (raw.names[k] || [''])[0], Math.round(t.r), Math.round(t.rd), t.peak == null ? null : Math.round(t.peak), t.hist.map(h => [Math.round(h[0] / 1000), h[1]])];
+    return [k, p1, p2, (raw.names[k] || [''])[0], Math.round(t.r), Math.round(t.rd), t.peak == null ? null : Math.round(t.peak), t.hist.map(h => [Math.round(h[0] / 1000), h[1]]),
+      g.w, g.l, g.ev.size, g.last, g.best];
   });
   const events = evIds.map(id => { const e = raw.events[id] || {}; return [id, e.name || '', e.tName || '', e.slug || '', e.ts || 0, e.online ? 1 : 0, e.na ? 1 : 0, e.teams || 0, e.prio || 0]; });
-  const sets = raw.sets.map(s => [s[0], idx[s[1]], idx[s[2]], s[3], evIdx[s[4]], s[5], s[6], s[7]]);
-  const places = raw.places.filter(p => idx[p[1]] != null).map(p => [evIdx[p[0]], idx[p[1]], p[2]]);
-  const tournaments = new Set(evIds.map(id => (raw.events[id] || {}).tName)).size;
-  return {meta: {...meta, tournaments, events: evIds.length, teams: keys.length, sets: sets.length, queue: raw.queue.length,
+  const sets = pubSets.map(s => [s[0], idx[s[1]], idx[s[2]], s[3], evIdx[s[4]], s[5], s[6], s[7]]);
+  const places = raw.places.filter(p => idx[p[1]] != null && evIdx[p[0]] != null).map(p => [evIdx[p[0]], idx[p[1]], p[2]]);
+  const tournaments = new Set(Array.from(allEv).map(id => (raw.events[id] || {}).tName)).size;
+  const oldest = raw.sets.reduce((m, s) => Math.min(m, s[0]), Infinity);
+  const b = raw.back || null;
+  return {meta: {...meta, tournaments, events: allEv.size, teams: Object.keys(rated.teams).length, sets: raw.sets.length, queue: raw.queue.length,
+    publicDays: PUBLIC_DAYS, oldest: isFinite(oldest) ? oldest * 1000 : null,
+    backfill: b ? {to: b.to * 1000, finished: !!b.finished, floor: BACKFILL_FLOOR * 1000} : null,
     discovering: !!(raw.disc && !raw.disc.done), lookbackDays: LOOKBACK_DAYS, minTeams: MIN_TEAMS,
     priority: PRIORITY, snaps: (raw.snaps || []).slice(-26)}, teams, players, events, sets, places, upcoming: raw.upcoming || []};
 }
 
 // ---------- handler ----------
+// A backfill run that hasn't been heard from for 3 minutes has stalled and may be restarted.
+function recentRun(meta) { return meta.lastRunAt && Date.now() - meta.lastRunAt < 180e3; }
 // Vercel's waitUntil (what @vercel/functions uses under the hood): keeps the function running after the response.
 function waitUntil(promise) {
   try {
@@ -320,10 +369,13 @@ async function runUpdate(S, req, opts) {
     // Hitting start.gg's rate limit just ends this run early; the next run carries on where it stopped.
     if (!(e && e.rateLimited)) error = String(e && e.message || e);
   }
-  const busy = !!(raw.queue && raw.queue.length || (raw.disc && !raw.disc.done));
+  // Current results (this week's window) decide the status; the all-time backfill runs on in the background.
+  const mainBusy = !!((raw.queue || []).some(q => !q.back) || (raw.disc && !raw.disc.done));
+  const backBusy = !!(raw.disc && raw.disc.done && !(raw.back && raw.back.finished));
+  const busy = mainBusy || backBusy;
   const nowMs = Date.now();
   // Weekly leaderboard snapshot once a full update has finished.
-  if (!busy && !error && opts.slot) {
+  if (!mainBusy && !error && opts.slot && !(raw.snaps || []).some(x => x.slot === opts.slot && x.at > nowMs - 6 * 3600e3)) {
     raw.snaps = (raw.snaps || []).filter(x => x.slot !== opts.slot);
     const tmp = buildPublic(raw, {});
     const U = C.unpack(tmp), B = C.benchmark(U, 5);
@@ -332,11 +384,11 @@ async function runUpdate(S, req, opts) {
       top: B.list.slice().sort((a, b) => b.r - a.r).slice(0, 10).map(t => [t.key, t.r])});
   }
   const meta = {
-    status: error ? 'error' : busy ? 'collecting' : 'ok',
+    status: error ? 'error' : mainBusy ? 'collecting' : 'ok', backfilling: backBusy,
     error: error || null, errorAt: error ? nowMs : null,
-    refreshedAt: error ? (prevMeta.refreshedAt || null) : (busy ? (prevMeta.refreshedAt || null) : nowMs),
-    slot: busy || error ? (prevMeta.slot || null) : (opts.slot || prevMeta.slot || null),
-    lastRunAt: nowMs, apiCalls: calls, apiOk: !error, collectingSince: busy ? (prevMeta.collectingSince || started) : null
+    refreshedAt: error ? (prevMeta.refreshedAt || null) : (mainBusy ? (prevMeta.refreshedAt || null) : nowMs),
+    slot: mainBusy || error ? (prevMeta.slot || null) : (opts.slot || prevMeta.slot || null),
+    lastRunAt: nowMs, apiCalls: calls, apiOk: !error, collectingSince: mainBusy ? (prevMeta.collectingSince || started) : null
   };
   if (!raw.sets && pub) {
     // Nothing collected (key missing or API down): keep the last payload, only the status changes.
@@ -403,7 +455,7 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       // Vercel cron. Runs at 10:00 and 11:00 UTC on Mondays; only the one that lands after 6:00 AM ET does any work.
       if (env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + env.CRON_SECRET) return send(res, 401, {error: 'unauthorized'});
-      if (!due && !meta.queue) return send(res, 200, {status: 'up to date'});
+      if (!due && !meta.queue && !meta.backfilling) return send(res, 200, {status: 'up to date'});
       return send(res, 200, await runUpdate(S, req, {slot}));
     }
     if (req.method !== 'POST') return send(res, 405, {error: 'method not allowed'});
@@ -430,7 +482,7 @@ module.exports = async (req, res) => {
     }
     // refresh: when an update is due, when results are still being collected, or (manual button) at most every 15 minutes.
     const recent = meta.lastRunAt && Date.now() - meta.lastRunAt < 15 * 60e3;
-    if (!due && !meta.queue && !meta.discovering && !(body.force && !recent)) return send(res, 200, {status: 'up to date', meta});
+    if (!due && !meta.queue && !meta.discovering && !(meta.backfilling && !recentRun(meta)) && !(body.force && !recent)) return send(res, 200, {status: 'up to date', meta});
     return send(res, 200, await runUpdate(S, req, {force: !!body.force && !due, slot}));
   } catch (e) {
     return send(res, 500, {error: String(e && e.message || e)});

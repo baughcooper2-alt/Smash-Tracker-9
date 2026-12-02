@@ -73,20 +73,20 @@
       const keep = net;
       await fetchPub();
       if (net.state === 'ok' && !net.msg) { net = keep; paint(); }
-      if (j.status === 'collecting') schedulePoll();
+      if (j.status === 'collecting' || (j.meta && j.meta.backfilling)) schedulePoll();
     } catch (e) {
       net = {state: 'error', msg: e.message + (pub ? ' Previous results are kept.' : '')};
       paint();
     }
   }
-  function schedulePoll() { clearTimeout(pollT); pollT = setTimeout(() => { if (pub && pub.meta && (pub.meta.status === 'collecting' || pub.meta.queue)) refreshNow(false); }, 60000); }
+  function schedulePoll() { clearTimeout(pollT); pollT = setTimeout(() => { if (pub && pub.meta && (pub.meta.status === 'collecting' || pub.meta.queue || pub.meta.backfilling)) refreshNow(false); }, pub && pub.meta && pub.meta.status !== 'collecting' ? 240000 : 60000); }
   // Updates land Monday 6:00 AM ET. If the server's cron didn't run (or this isn't Vercel), opening the app after that time triggers it.
   function maybeAutoRefresh() {
     const st = ST(), m = (pub && pub.meta) || {};
     if (net.state === 'setup' || st.refresh === 'manual' || maybeAutoRefresh.done) return;
     const slot = C.lastUpdateSlot(Date.now());
     const due = st.refresh === 'daily' ? (!m.lastRunAt || Date.now() - m.lastRunAt > 86400e3) : (!m.slot || m.slot < slot);
-    if (due || m.status === 'collecting' || m.queue) { maybeAutoRefresh.done = true; refreshNow(st.refresh === 'daily' && !due ? false : st.refresh === 'daily'); }
+    if (due || m.status === 'collecting' || m.queue || (m.backfilling && Date.now() - (m.lastRunAt || 0) > 180e3)) { maybeAutoRefresh.done = true; refreshNow(st.refresh === 'daily' && !due ? false : st.refresh === 'daily'); }
   }
 
   // ---------- the model: everything the screens show, recomputed only when games, settings or data change ----------
@@ -113,7 +113,7 @@
     const links = st.rivalLinks || {};
     const H = C.ourHistory(matches, st, bench, core, {rivalSeed: (k) => links[k] && U && U.byKey[links[k]] ? U.byKey[links[k]].r : null});
     const track = C.divisionTrack(H.pts, divs);
-    const G = H.games.map(g => ({ts: g.ts, won: g.result === 'W', diff: g.result === 'W' ? (Number(g.margin) || 0) : -(Number(g.margin) || 0), m: g, q: C.queueOf(g, st), season: C.seasonOf(g.ts, st.seasonMonths).id}));
+    const G = H.games.map(g => ({ts: g.ts, won: g.result === 'W', diff: g.result === 'W' ? (Number(g.margin) || 0) : -(Number(g.margin) || 0), m: g, q: C.queueOf(g, st), season: C.periodOf(g.ts, st).id}));
     const Rr = H.pts.filter(p => p.won != null);
     const m = {st, bench, floors, divs, ver, team, H, track, ourKey, G, Rr};
     memo = {m, matches, pub, key};
@@ -123,7 +123,7 @@
   function percentile(r, m) { return m.bench && m.bench.size >= 20 ? C.percentileOf(sorted(m.bench), r) : null; }
 
   function now(m) {
-    const P = m.H.pts, last = P[P.length - 1] || null, t = Date.now(), sea = C.seasonOf(t, m.st.seasonMonths);
+    const P = m.H.pts, last = P[P.length - 1] || null, t = Date.now(), sea = C.periodOf(t, m.st);
     const inSeason = m.Rr.filter(p => p.season === sea.id), seasonGames = m.G.filter(g => g.season === sea.id);
     const placedRaw = inSeason.length, placed = Math.min(10, placedRaw);
     const wk = C.weekStart(t), before = P.filter(p => p.ts < wk), wkStart = before.length ? before[before.length - 1].r : null;
@@ -387,6 +387,7 @@ ${chev}${crown}</svg>`;
 <span><b style="color:#fff">${num(meta.tournaments || 0)}</b> tournaments</span><span><b style="color:#fff">${num(meta.teams || 0)}</b> ranked teams</span>
 <span><b style="color:#fff">${num(m.bench ? m.bench.size : 0)}</b> in benchmark</span>
 ${meta.queue ? `<span>${num(meta.queue)} events still to collect</span>` : ''}
+${meta.backfill && !meta.backfill.finished ? `<span><span class="rk-dot wait"></span> Adding older history · back to ${esc(new Date(meta.backfill.to).toLocaleDateString(undefined, {month: 'short', year: 'numeric'}))} (goal: Dec 2018)</span>` : meta.backfill && meta.backfill.finished ? '<span>History complete back to Dec 2018</span>' : ''}
 <span style="flex:1"></span>
 <button class="rk-btn ghost" data-act="refresh" ${net.state === 'refreshing' ? 'disabled' : ''}><span>⟳ REFRESH COMPETITIVE DATA</span></button></div>
 ${net.msg ? `<div class="rk-msg ${net.state === 'error' || net.state === 'offline' || net.state === 'setup' ? 'err' : ''}" style="margin-top:10px">${esc(net.msg)}</div>` : ''}
@@ -403,7 +404,7 @@ ${meta.status === 'error' && meta.error && net.state !== 'error' ? `<div class="
 <div class="rk-banner" style="--pc:#1f6fd0"><small>P2</small><div class="rk-port">${portrait(paFav, true)}</div><div class="rk-who"><span>NATHAN</span></div></div></div>`;
     if (!last) {
       return `<section class="rk-hero"><div style="display:flex;flex-direction:column;gap:14px"><div class="rk-rankbox">${emblem(null, 120, {unknown: true, anim: true})}
-<div><div class="rk-kicker">${esc(sea.name)} · DOUBLES</div><div class="rk-tier" style="--glow:#8a8fa8">UNRANKED</div>
+<div><div class="rk-kicker">${sea.allTime ? 'ALL-TIME RANK' : esc(sea.name)} · DOUBLES</div><div class="rk-tier" style="--glow:#8a8fa8">UNRANKED</div>
 <div class="rk-sm" style="margin-top:6px">${m.G.length ? 'Your logged games are all Quick Play. Switch the Session tab to RANKED (or play a SET) to start your 10 placement matches.' : 'Log ranked 2v2 games or sets to play your 10 placement matches.'}</div></div></div>${placementPips(m, n)}</div>${banners}</section>`;
     }
     const d = n.placing ? null : n.div;
@@ -413,7 +414,7 @@ ${meta.status === 'error' && meta.error && net.state !== 'error' ? `<div class="
     return `<section class="rk-hero">
 <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
 <div class="rk-rankbox">${emblem(d, 128, {unknown: n.placing, anim: true})}
-<div style="min-width:0;flex:1"><div class="rk-kicker">${esc(sea.name)} · DOUBLES · <span class="rk-cd" data-cd="${sea.end}">${countdown(left)}</span> LEFT</div>
+<div style="min-width:0;flex:1"><div class="rk-kicker">${sea.allTime ? 'ALL-TIME RANK · DOUBLES' : esc(sea.name) + ' · DOUBLES · <span class="rk-cd" data-cd="' + sea.end + '">' + countdown(left) + '</span> LEFT'}</div>
 <div class="rk-tier" style="--glow:${glow}">${rankLine}</div>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${est ? '<span class="rk-pill est">ESTIMATED</span>' : '<span class="rk-pill ver">VERIFIED</span>'}
 <span class="rk-pill">CONFIDENCE ${confBars(n.conf)} ${esc(n.conf.level.toUpperCase())}</span></div>
@@ -424,7 +425,7 @@ ${n.placing ? placementPips(m, n) : `<div><div style="display:flex;justify-conte
 <div class="rk-stat"><span>Rating</span><b>${num(last.r)}</b><em>${num(last.lo)}–${num(last.hi)}</em></div>
 <div class="rk-stat"><span>This week</span><b style="color:${n.weekly > 0 ? 'var(--rk-green)' : n.weekly < 0 ? 'var(--rk-red)' : '#fff'}">${n.weekly == null ? '—' : sign(n.weekly)}</b><em>since Monday</em></div>
 <div class="rk-stat"><span>Percentile</span><b>${topLabel(n.pct)}</b><em>${n.pct == null ? 'needs ' + 20 + '+ benchmark teams' : 'estimated · ' + topLabel(n.pctHi) + ' to ' + topLabel(n.pctLo)}</em></div>
-<div class="rk-stat"><span>Season record</span><b>${pct(n.seasonPct)}</b><em>${n.sw}–${n.sl} rated</em></div>
+<div class="rk-stat"><span>${n.sea.allTime ? 'Rated record' : 'Season record'}</span><b>${pct(n.seasonPct)}</b><em>${n.sw}–${n.sl} rated</em></div>
 <div class="rk-stat"><span>Highest rank</span><b style="font-size:17px">${n.peak ? esc(n.peak.label) : '—'}</b><em>${n.peakAt ? dayShort(n.peakAt) : 'after placements'}</em></div>
 </div></div>
 <div style="display:flex;flex-direction:column;gap:12px;min-width:0">${banners}
@@ -453,7 +454,7 @@ ${n.placing ? placementPips(m, n) : `<div><div style="display:flex;justify-conte
   function chart(m, mode) {
     const P = m.H.pts;
     if (P.length < 2) return '<div class="rk-empty">The ranking graph appears after a couple of ranked games or sets.</div>';
-    const sea = C.seasonOf(Date.now(), m.st.seasonMonths);
+    const sea = C.periodOf(Date.now(), m.st);
     let pts = mode === 'season' ? P.filter(p => p.season === sea.id) : P;
     if (pts.length < 2) pts = P.slice(-30);
     const step = Math.max(1, Math.ceil(pts.length / 260));
@@ -482,13 +483,13 @@ ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${
     const P = m.G;
     if (!P.length) return '<div class="rk-empty">No doubles games yet.</div>';
     const wr = (L) => L.length ? L.filter(p => p.won).length / L.length : null;
-    const sea = C.seasonOf(Date.now(), m.st.seasonMonths), S = P.filter(p => p.season === sea.id);
+    const sea = C.periodOf(Date.now(), m.st), S = P.filter(p => p.season === sea.id);
     const W = P.filter(p => p.won).length;
     let best = 0, run = 0; P.forEach(p => { run = p.won ? run + 1 : 0; best = Math.max(best, run); });
     const wins = P.filter(p => p.won), avgRem = wins.length ? C.mean(wins.map(p => Number(p.m.margin) || 0)) : null;
     const last50 = wr(P.slice(-50)), prev50 = P.length >= 100 ? wr(P.slice(-100, -50)) : null;
     const tiles = [
-      ['Lifetime win %', pct(wr(P)), W + '–' + (P.length - W)], ['Season win %', pct(wr(S)), S.length + ' games'],
+      ['Lifetime win %', pct(wr(P)), W + '–' + (P.length - W)], sea.allTime ? ['Ranked win %', pct(wr(P.filter(p => p.q !== 'quick'))), P.filter(p => p.q !== 'quick').length + ' ranked / set games'] : ['Season win %', pct(wr(S)), S.length + ' games'],
       ['Last 10', pct(wr(P.slice(-10))), Math.min(10, P.length) + ' games'], ['Last 25', pct(wr(P.slice(-25))), Math.min(25, P.length) + ' games'],
       ['Last 50', pct(last50), Math.min(50, P.length) + ' games'], ['Last 100', pct(wr(P.slice(-100))), Math.min(100, P.length) + ' games'],
       ['Games played', num(P.length), P.filter(p => p.q === 'quick').length + ' Quick Play · ' + P.filter(p => p.q !== 'quick').length + ' ranked / set'], ['Wins / losses', W + ' / ' + (P.length - W), ''],
@@ -571,7 +572,7 @@ ${recent.length ? `<div class="rk-kicker" style="margin:10px 0 6px">RECENT SETS<
 
   // ---------- leaderboard ----------
   function filterSpec(m) {
-    const t = Date.now(), sea = C.seasonOf(t, m.st.seasonMonths);
+    const t = Date.now(), sea = C.seasonOf(t, m.st.seasonMonths || 3);
     const since = boardF.win === 'season' ? sea.start : boardF.win === '30' ? t - 30 * 86400e3 : boardF.win === '90' ? t - 90 * 86400e3 : 0;
     return {since: since ? Math.floor(since / 1000) : 0, online: boardF.type, na: boardF.region === 'na'};
   }
@@ -646,7 +647,7 @@ ${recent.length ? `<div class="rk-kicker" style="margin:10px 0 6px">RECENT SETS<
     const usPos = n.last ? rows.filter(x => x.t.r > n.last.r).length : -1;
     const filters = `<div class="rk-flt">
 <input type="search" placeholder="Search players or team" value="${esc(boardF.q)}" data-in="q" style="flex:1 1 180px">
-<span class="rk-seg" data-noswipe>${[['all', 'ALL-TIME'], ['season', 'SEASON'], ['30', '30 D'], ['90', '90 D']].map(([k, l]) => `<button data-act="bf" data-f="win" data-v="${k}" class="${boardF.win === k ? 'on' : ''}">${l}</button>`).join('')}</span>
+<span class="rk-seg" data-noswipe>${[['all', 'ALL-TIME']].concat(m.st.seasonMode === 'seasons' ? [['season', 'SEASON']] : []).concat([['30', '30 D'], ['90', '90 D']]).map(([k, l]) => `<button data-act="bf" data-f="win" data-v="${k}" class="${boardF.win === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <span class="rk-seg" data-noswipe>${[['all', 'WORLD'], ['na', 'N. AMERICA']].map(([k, l]) => `<button data-act="bf" data-f="region" data-v="${k}" class="${boardF.region === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <span class="rk-seg" data-noswipe>${[['all', 'ALL'], ['online', 'ONLINE'], ['offline', 'OFFLINE']].map(([k, l]) => `<button data-act="bf" data-f="type" data-v="${k}" class="${boardF.type === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <label class="rk-sm">MIN SETS <input type="number" min="1" max="99" value="${boardF.min == null ? m.st.minSets : boardF.min}" data-in="min" style="width:62px"></label>
@@ -656,7 +657,7 @@ ${recent.length ? `<div class="rk-kicker" style="margin:10px 0 6px">RECENT SETS<
     const sticky = pinned && us && (usPos >= shown.length || boardF.q) ? `<div style="position:sticky;bottom:${window.innerWidth <= 760 ? 96 : 8}px;z-index:4;margin-top:6px;background:#0d0f1c;border-radius:12px;box-shadow:0 -10px 24px -8px rgba(0,0,0,.7)"><table class="rk-table">${us}</table></div>` : '';
     memo.animBoard = false;
     return card('Global doubles leaderboard', `${rows.length.toLocaleString()} teams · rated from real tournament sets · tap a team for details`, `${filters}
-<div class="rk-sm" style="margin-bottom:6px">Ratings use every collected set; the filters change which teams are listed and their W–L. Gold dashed row = where your ranked rating would place you; red dashed rows = your rivals, rated only from their games against you. Neither is a tournament result.</div>
+<div class="rk-sm" style="margin-bottom:6px">Ratings use every collected set back to Dec 2018. ALL-TIME shows each duo's full record; the 30/90-day, region and online/offline filters use the last year of sets. Gold dashed row = where your ranked rating would place you; red dashed rows = your rivals, rated only from their games against you. Neither is a tournament result.</div>
 <div class="rk-tblwrap" data-noswipe><table class="rk-table">${head}${body || '<tr><td colspan="11" class="rk-empty">No teams match these filters.</td></tr>'}</table></div>
 ${rows.length > shown.length ? `<div style="text-align:center;margin-top:8px"><button class="rk-btn ghost" data-act="more"><span>SHOW MORE (${(rows.length - shown.length).toLocaleString()} LEFT)</span></button></div>` : ''}${sticky}
 ${openTeam ? teamDrawer(m) : ''}`);
@@ -914,14 +915,14 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
 <p class="rk-p">Every completed doubles set from collected start.gg events is rated with <b>Glicko-2</b>, one rating period per week. A new duo starts at <b>1,000 ± 350</b>. Each set counts once (sets, never single games). The expected result depends on both teams' ratings and their uncertainty, so beating a stronger team gains more than beating a weaker one, and losing to a weaker team costs more. Uncertainty shrinks as a team plays more sets and grows again while it's inactive. Duos are identified by their two start.gg <b>player IDs</b>, so a renamed team stays the same duo and a different partner is always a different duo. Disqualifications are ignored.</p>
 <h3>2. Your ranked rating (Elo)</h3>
 <p class="rk-p">The Session tab has three modes. <b>QUICK PLAY</b> games are tracked in every stat but never change your rank. <b>RANKED</b> games are rated like Elo: each one counts as a game against an average Quick Play team rated at the baseline (<b>${num(m.H.anchor)}</b>), so the more you win the less each win is worth. Points per game = K × margin × (result − expected), with K = ${m.H.K} (twice that for your 10 placement results each season) and the margin multiplier from World Football Elo's goal-difference rule: win or lose by 1 stock ×1, by 2 ×1.5, by 3 or more ×(11 + stocks)/8 (a six-stock is ×2.1). <b>SET</b> games are best-of sets against a named opponent: when the set ends it's rated against that opponent's own ladder rating (×1.5, ×1.25 for a sweep), and their rating moves the other way. Ranked games tagged to a rival (PLAYING AGAINST, or named when the app asks) are rated against that rival's rating the same way, with the stock-margin multiplier, and theirs moves the other way. A new rival starts at your rating, or at their start.gg duo's rating if you link them, and swings double for their first 10 results against you. So if a rival has beaten you a lot, their rating has climbed and beating them next time pays more. Rivals rated this way appear on the leaderboard as red dashed rows; they're estimates from your games only, not tournament results. <b>Tournament sets</b> from start.gg are rated against the opposing duo's current Glicko-2 rating (×1.5, ×1.25 for a sweep), and each event adds a finish bonus of 10·log2(expected place ÷ actual place), capped at ±15, where the expected place comes from how many teams in the field are rated above you. Everything is replayed from your match log, so editing or deleting a game recalculates it.</p>
-<p class="rk-p" style="opacity:.75">How the baseline is set: Quick Play opponents are anonymous, so every ranked game is rated against one baseline team: the benchmark median (<b>${m.bench && m.bench.median != null ? num(m.bench.median) : 'n/a'}</b>) minus a Quick Play offset of <b>${st.qpOffset}</b>, because the average Quick Play team is weaker than the average bracket team (1,000 until there's a benchmark). Winning 70% of ranked games settles you about 150 points above the baseline. Each season starts from the last season's rating moved 40% back toward the baseline.</p>
+<p class="rk-p" style="opacity:.75">How the baseline is set: Quick Play opponents are anonymous, so every ranked game is rated against one baseline team: the benchmark median (<b>${m.bench && m.bench.median != null ? num(m.bench.median) : 'n/a'}</b>) minus a Quick Play offset of <b>${st.qpOffset}</b>, because the average Quick Play team is weaker than the average bracket team (1,000 until there's a benchmark). Winning 70% of ranked games settles you about 150 points above the baseline. The rank is all-time by default; if you switch to seasons in Settings, each season starts from the last season's rating moved 40% back toward the baseline.</p>
 <p class="rk-p">With ${st.minVerified}+ tournament sets and a narrow range, your rank shows as one division; otherwise it shows as a range (e.g. Platinum II – Diamond I).</p>
 <h3>Confidence</h3>
 <p class="rk-p">The range is ± an uncertainty that starts large, shrinks with rated results (a set counts like 3 ranked games, a tournament set like 10), and grows when results swing between blocks of 10. Without ${st.minVerified} verified sets it never drops below ±90. <b>Low</b>: ±150 or more. <b>Medium</b>: under ±150. <b>High</b>: under ±90 with enough verified sets.</p>
 <h3>Percentile</h3>
 <p class="rk-p">Your percentile is the share of <b>${num(m.bench ? m.bench.size : 0)} benchmark teams</b> (teams with at least ${st.minSets} collected sets) rated below your estimated rating. The range uses the low and high ends of your rating range. Percentile achievements only use your verified rating.</p>
 <h3>Divisions</h3>
-<p class="rk-p">${st.thresholdMode === 'calibrated' ? 'Calibrated to the data: tier floors sit at fixed percentiles of the benchmark (Silver 20%, Gold 40%, Platinum 60%, Diamond 75%, Master 87%, Grandmaster 95%, Elite 98.5%).' : st.thresholdMode === 'custom' ? 'Custom thresholds set in Settings.' : 'Provisional thresholds: Bronze 0, Silver 800, Gold 1,000, Platinum 1,200, Diamond 1,400, Master 1,600, Grandmaster 1,800, Elite 2,000.'} Current floors: ${m.floors.map((f, i) => esc(C.TIERS[i].name) + ' ' + num(f)).join(' · ')}. You need 10 placement results per season before a rank shows, and a demotion needs you to drop 15 points below the division floor.</p>
+<p class="rk-p">${st.thresholdMode === 'calibrated' ? 'Calibrated to the data: tier floors sit at fixed percentiles of the benchmark (Silver 20%, Gold 40%, Platinum 60%, Diamond 75%, Master 87%, Grandmaster 95%, Elite 98.5%).' : st.thresholdMode === 'custom' ? 'Custom thresholds set in Settings.' : 'Provisional thresholds: Bronze 0, Silver 800, Gold 1,000, Platinum 1,200, Diamond 1,400, Master 1,600, Grandmaster 1,800, Elite 2,000.'} Current floors: ${m.floors.map((f, i) => esc(C.TIERS[i].name) + ' ' + num(f)).join(' · ')}. You need 10 placement results before a rank shows (once all-time, or each season in seasons mode), and a demotion needs you to drop 15 points below the division floor.</p>
 <h3>Data sources</h3>
 <p class="rk-p">start.gg public tournament data: every Smash Ultimate tournament is scanned for doubles events (2-player teams) with at least ${meta.minTeams || 8} teams, plus every event of the featured series (${esc((meta.priority || ['Midnight Mashers', 'Fusion Academy', 'Doubles With Marquito']).join(', '))}) and anything you link. Results from the last ${meta.lookbackDays || 120} days on the first run, then each week's new events, are kept for 400 days. Collected so far: <b>${num(meta.tournaments || 0)} tournaments, ${num(meta.events || 0)} events, ${num(meta.sets || 0)} sets, ${num(meta.teams || 0)} duos</b>.</p>
 <h3>Why ratings change after a weekly update</h3>
@@ -944,7 +945,8 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
 <div><div class="rk-kicker" style="margin-bottom:6px">RATING SWING PER GAME</div><span class="rk-seg" data-noswipe>${r('swing', 'low', 'LOW (K 16)')}${r('swing', 'normal', 'NORMAL (K 24)')}${r('swing', 'high', 'HIGH (K 32)')}</span><div class="rk-sm" style="margin-top:4px">Placements swing twice as much; sets and tournament sets 1.5×. A bigger stock margin multiplies it further.</div></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">GAMES LOGGED BEFORE THE RANKED / QUICK PLAY SWITCH</div><span class="rk-seg" data-noswipe>${r('legacyRanked', true, 'COUNT AS RANKED')}${r('legacyRanked', false, 'COUNT AS QUICK PLAY')}</span></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">DEFAULT SET LENGTH</div><span class="rk-seg" data-noswipe>${[3, 5, 7].map(x => r('setBo', x, 'BEST OF ' + x)).join('')}</span></div>
-<div><div class="rk-kicker" style="margin-bottom:6px">SEASON LENGTH</div><span class="rk-seg" data-noswipe>${[1, 2, 3, 4, 6].map(x => r('seasonMonths', x, x + ' MO')).join('')}</span></div>
+<div><div class="rk-kicker" style="margin-bottom:6px">RANKING</div><span class="rk-seg" data-noswipe>${r('seasonMode', 'alltime', 'ALL-TIME (NO RESETS)')}${r('seasonMode', 'seasons', 'SEASONS FROM DEC 1')}</span>
+${st.seasonMode === 'seasons' ? `<div style="margin-top:8px"><span class="rk-seg" data-noswipe>${[1, 2, 3, 4, 6].map(x => r('seasonMonths', x, x + ' MO')).join('')}</span></div><div class="rk-sm" style="margin-top:4px">Seasons start December 1; each one starts from your last rating moved 40% back toward the baseline, with 10 new placements.</div>` : '<div class="rk-sm" style="margin-top:4px">One continuous rank from your first ranked game. Placements happen once.</div>'}</div>
 <div><div class="rk-kicker" style="margin-bottom:6px">MINIMUM VERIFIED SETS FOR A RELIABLE RATING</div><span class="rk-seg" data-noswipe>${[5, 10, 15, 25].map(x => r('minVerified', x, String(x))).join('')}</span></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">MINIMUM SETS FOR A BENCHMARK TEAM</div><span class="rk-seg" data-noswipe>${[3, 5, 8, 12].map(x => r('minSets', x, String(x))).join('')}</span></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">DATA REFRESH</div><span class="rk-seg" data-noswipe>${r('refresh', 'weekly', 'WEEKLY · MON 6 AM ET')}${r('refresh', 'daily', 'DAILY')}${r('refresh', 'manual', 'MANUAL ONLY')}</span><div class="rk-sm" style="margin-top:4px">The server updates every Monday at 6:00 AM ET. Daily also checks for new results when you open the app (at most once a day).</div></div>
@@ -1081,7 +1083,7 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
       : view === 'calendar' ? viewCalendar() : view === 'achievements' ? viewAchievements() : view === 'method' ? viewMethod(m) : view === 'settings' ? viewSettings(m) : viewOverview(m, n);
     const focus = document.activeElement && root.contains(document.activeElement) && document.activeElement.dataset.in ? {k: document.activeElement.dataset.in, i: document.activeElement.dataset.i, s: document.activeElement.selectionStart} : null;
     root.innerHTML = `<div class="rk ${firstPaint ? '' : 'rk-noanim'}">${hero(m, n)}${statusStrip(m)}
-<nav class="rk-tabs" data-noswipe>${VIEWS.map(([k, l]) => `<button data-act="view" data-v="${k}" class="${view === k ? 'on' : ''}"><span>${l}</span></button>`).join('')}</nav>${body}
+<nav class="rk-tabs" data-noswipe>${VIEWS.filter(([k]) => k !== 'seasons' || m.st.seasonMode === 'seasons').map(([k, l]) => `<button data-act="view" data-v="${k}" class="${view === k ? 'on' : ''}"><span>${l}</span></button>`).join('')}</nav>${body}
 <div class="rk-sm" style="text-align:center">Smash Tracker Ranked is a fan-made simulation. Ratings and ranks are estimates, not official Nintendo rankings. Tournament data: start.gg public API.</div></div>`;
     firstPaint = false;
     if (focus) { const el = root.querySelector(`[data-in="${focus.k}"]${focus.i != null ? `[data-i="${focus.i}"]` : ''}`); if (el) { el.focus(); try { el.setSelectionRange(focus.s, focus.s); } catch (e) {} } }

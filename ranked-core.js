@@ -127,6 +127,10 @@
       : {idx, id: 'P' + (-idx), name: 'Preseason ' + MON[sm] + ' ' + sy, start, end, months: n};
   }
 
+  // The ranking period a result belongs to: one all-time period (the default), or 3-month seasons from December 1.
+  const ALL_TIME = {idx: 0, id: 'ALL', name: 'All-time', start: 0, end: Infinity, months: 0, allTime: true};
+  function periodOf(ts, st) { return st && st.seasonMode === 'seasons' ? seasonOf(ts, st.seasonMonths) : ALL_TIME; }
+
   // ---------- Glicko-2 (team ratings from real tournament sets) ----------
   // Ratings live on a 1000-centred scale: a new team starts at 1000 ± 350. One rating period = one week.
   const G_SCALE = 173.7178, G_BASE = 1000, TAU = 0.5;
@@ -212,7 +216,8 @@
   function unpack(pub) {
     if (!pub || !Array.isArray(pub.teams)) return null;
     const ev = (pub.events || []).map(e => ({id: e[0], name: e[1], tName: e[2], slug: e[3], ts: e[4], online: !!e[5], na: !!e[6], teams: e[7], prio: e[8] || 0}));
-    const teams = pub.teams.map((t, i) => ({i, key: t[0], p1: t[1], p2: t[2], name: t[3], r: t[4], rd: t[5], peak: t[6], hist: t[7] || [], n1: (pub.players || {})[t[1]] || '?', n2: (pub.players || {})[t[2]] || '?'}));
+    const teams = pub.teams.map((t, i) => ({i, key: t[0], p1: t[1], p2: t[2], name: t[3], r: t[4], rd: t[5], peak: t[6], hist: t[7] || [], n1: (pub.players || {})[t[1]] || '?', n2: (pub.players || {})[t[2]] || '?',
+      agg: t[8] != null ? {w: t[8], l: t[9], ev: t[10], last: t[11], best: t[12]} : null}));
     const sets = (pub.sets || []).map(s => ({ts: s[0], a: s[1], b: s[2], w: s[3], e: s[4], ga: s[5], gb: s[6]}));
     const places = (pub.places || []).map(p => ({e: p[0], t: p[1], place: p[2]}));
     const byKey = {};
@@ -240,6 +245,12 @@
       const ra = rec[s.a], rb = rec[s.b];
       ra.gw += s.ga || 0; ra.gl += s.gb || 0; rb.gw += s.gb || 0; rb.gl += s.ga || 0;
     });
+    // All-time with no other filter: use each duo's full record from the server (detailed sets only cover the last year).
+    if (!flt.since && !flt.until && (!flt.online || flt.online === 'all') && !flt.na) U.teams.forEach(t => {
+      if (!t.agg) return;
+      const r = rec[t.i] || (rec[t.i] = {w: 0, l: 0, gw: 0, gl: 0, events: new Set(), last: 0, form: [], evW: {}, na: 0, nn: 0});
+      r.w = t.agg.w; r.l = t.agg.l; r.allEvents = t.agg.ev; r.last = Math.max(r.last, t.agg.last); r.best = t.agg.best;
+    });
     rec.forEach(r => {
       if (!r) return;
       r.form.sort((a, b) => a[0] - b[0]);
@@ -248,7 +259,7 @@
       r.pct = r.n ? r.w / r.n : 0;
       const ev = Object.values(r.evW).filter(x => x[1] >= 2).map(x => x[0] / x[1]);
       r.consistency = ev.length >= 2 ? Math.round(100 * (1 - Math.min(1, stdev(ev) / 0.5))) : null;
-      r.eventCount = r.events.size;
+      r.eventCount = r.allEvents != null ? r.allEvents : r.events.size;
     });
     return rec;
   }
@@ -265,7 +276,7 @@
   // ---------- our duo: Quickplay games -> Estimated Doubles Rating ----------
   const DEFAULTS = {
     thresholdMode: 'provisional', custom: PROVISIONAL.slice(), seasonMonths: 3, minVerified: 10, minSets: 5,
-    refresh: 'weekly', qpOffset: 100, swing: 'normal', legacyRanked: true, setBo: 3, afterGame: true, sounds: true, p1: '', p2: '', p1Tag: '', p2Tag: ''
+    seasonMode: 'alltime', refresh: 'weekly', qpOffset: 100, swing: 'normal', legacyRanked: true, setBo: 3, afterGame: true, sounds: true, p1: '', p2: '', p1Tag: '', p2Tag: ''
   };
   function settingsOf(s) { return Object.assign({}, DEFAULTS, s || {}); }
 
@@ -326,7 +337,7 @@
     const ring = [];
     const finishSeason = () => { if (cur) { cur.last = last; seasons.push(cur); } };
     items.forEach(it => {
-      const sea = seasonOf(it.ts, st.seasonMonths);
+      const sea = periodOf(it.ts, st);
       if (!cur || cur.id !== sea.id) {
         if (cur) { finishSeason(); r = 0.6 * r + 0.4 * anchor; }
         cur = {...sea, startR: r, games: 0, w: 0, peak: null};
@@ -437,6 +448,6 @@
   ];
 
   return {TIERS, PROVISIONAL, CAL_PCT, DEFAULTS, ACH, tierFloors, divisions, divisionOf, rangeLabel, clamp, quantile, mean, stdev, percentileOf,
-    etParts, etToUtc, weekStart, weekKey, lastUpdateSlot, seasonOf, glickoPeriod, winProb, rateTeams, duoKey, unpack, teamRecords, benchmark,
+    etParts, etToUtc, weekStart, weekKey, lastUpdateSlot, seasonOf, periodOf, glickoPeriod, winProb, rateTeams, duoKey, unpack, teamRecords, benchmark,
     settingsOf, qpAnchor, ourHistory, movMult, expected, nameKey, queueOf, SWING, divisionTrack, confidenceOf, G_BASE};
 });
