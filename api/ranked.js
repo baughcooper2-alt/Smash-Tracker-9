@@ -60,7 +60,8 @@ function store() {
   return {
     ok: true,
     get: async (id) => {
-      const r = await fetch(obj(id), {headers: auth, cache: 'no-store'});
+      // Storage serves files through a cache; a unique query string makes every read fresh.
+      const r = await fetch(obj(id) + '?fresh=' + Date.now() + Math.random().toString(36).slice(2), {headers: {...auth, 'cache-control': 'no-cache'}, cache: 'no-store'});
       if (r.ok) return await r.json();
       const t = await r.text();
       if (r.status === 404 || r.status === 400 && /not.?found|Bucket not found/i.test(t)) return null;
@@ -68,7 +69,7 @@ function store() {
     },
     put: async (id, data) => {
       await ensureBucket();
-      const r = await fetch(obj(id), {method: 'POST', headers: {...auth, 'Content-Type': 'application/json', 'x-upsert': 'true', 'cache-control': 'no-cache'}, body: JSON.stringify(data)});
+      const r = await fetch(obj(id), {method: 'POST', headers: {...auth, 'Content-Type': 'application/json', 'x-upsert': 'true', 'cache-control': 'max-age=0'}, body: JSON.stringify(data)});
       if (!r.ok) throw new Error('Storage write failed (' + r.status + '): ' + (await r.text()).slice(0, 120));
     }
   };
@@ -79,19 +80,19 @@ function sgKey() { return env.STARTGG_API_KEY || env.STARTGG_TOKEN || ''; }
 let lastCall = 0, calls = 0;
 async function gql(query, variables) {
   // start.gg allows 80 requests a minute; stay under it.
-  const wait = lastCall + 800 - Date.now();
+  const wait = lastCall + 1100 - Date.now();
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   for (let attempt = 0; attempt < 3; attempt++) {
     lastCall = Date.now(); calls++;
     const r = await fetch('https://api.start.gg/gql/alpha', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + sgKey()}, body: JSON.stringify({query, variables})});
-    if (r.status === 429 || (r.status >= 500 && attempt < 2)) { await new Promise(res => setTimeout(res, 3000 * (attempt + 1))); continue; }
+    if (r.status === 429 || (r.status >= 500 && attempt < 2)) { await new Promise(res => setTimeout(res, (r.status === 429 ? 8000 : 3000) * (attempt + 1))); continue; }
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) throw new Error('start.gg API error ' + r.status + (j && j.message ? ': ' + j.message : ''));
     if (j.errors && !j.data) throw new Error('start.gg: ' + (j.errors[0] && j.errors[0].message || 'query failed'));
     if (j.errors && /complexity/i.test(JSON.stringify(j.errors))) throw new Error('start.gg: query too complex');
     return j.data;
   }
-  throw new Error('start.gg rate limit');
+  const e = new Error('start.gg rate limit'); e.rateLimited = true; throw e;
 }
 
 const Q_TOURNAMENTS = `query($p:Int,$f:TournamentPageFilter,$s:String){ tournaments(query:{page:$p,perPage:40,sortBy:$s,filter:$f}){ pageInfo{totalPages}
@@ -315,7 +316,10 @@ async function runUpdate(S, req, opts) {
   try {
     if (opts.link) await linkEvent(raw, opts.link);
     await refresh(null, raw, {slot: opts.slot, force: opts.force}, deadline);
-  } catch (e) { error = String(e && e.message || e); }
+  } catch (e) {
+    // Hitting start.gg's rate limit just ends this run early; the next run carries on where it stopped.
+    if (!(e && e.rateLimited)) error = String(e && e.message || e);
+  }
   const busy = !!(raw.queue && raw.queue.length || (raw.disc && !raw.disc.done));
   const nowMs = Date.now();
   // Weekly leaderboard snapshot once a full update has finished.
