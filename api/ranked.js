@@ -155,10 +155,17 @@ async function refresh(st, raw, opts, deadline) {
     ((data.tournaments || {}).nodes || []).forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
     d.prio++;
   }
+  // start.gg sometimes won't serve a deep page (it answers null). Then the search restarts just below the oldest
+  // tournament already seen, so nothing in between is skipped.
   while (d.page && left() > 20000) {
-    const data = await gql(Q_TOURNAMENTS, {p: d.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: d.from, beforeDate: d.to}});
-    const T = data.tournaments || {nodes: [], pageInfo: {}}, nodes = T.nodes || [];
-    nodes.forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
+    const data = await gql(Q_TOURNAMENTS, {p: d.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: d.from, beforeDate: d.upper || d.to}});
+    const T = data.tournaments;
+    if (!T) {
+      if (d.minSeen && d.minSeen > d.from && d.minSeen < (d.upper || d.to) && (d.restarts = (d.restarts || 0) + 1) < 50) { d.upper = d.minSeen + 1; d.page = 1; continue; }
+      d.page = 0; break;
+    }
+    const nodes = T.nodes || [];
+    nodes.forEach(t => { if (t.startAt) d.minSeen = Math.min(d.minSeen || Infinity, t.startAt); (t.events || []).forEach(e => enqueue(t, e)); });
     d.page = nodes.length && d.page < ((T.pageInfo || {}).totalPages || 0) ? d.page + 1 : 0;
   }
   // 2. Upcoming doubles events for the calendar (next 60 days).
@@ -191,7 +198,7 @@ async function refresh(st, raw, opts, deadline) {
     d.upDone = true;
     raw.upcoming = d.upList.filter(u => (u.start || 0) >= now - 86400 && (u.start || 0) <= now + 60 * 86400).sort((a, b) => (b.prio - a.prio) || (b.na - a.na) || (b.teams - a.teams) || (a.start - b.start)).slice(0, 80).sort((a, b) => a.start - b.start);
   }
-  if (!d.page && d.prio >= PRIORITY.length && d.upDone && !d.done) { raw.discoveredTo = d.to; d.done = true; }
+  if (!d.page && d.prio >= PRIORITY.length && d.upDone && !d.done) { raw.discoveredTo = d.to; d.done = true; d.upper = null; d.minSeen = null; }
   // 3. Results: linked events first, then the priority series, North America, then the biggest events.
   raw.queue.sort((a, b) => ((a.back ? 1 : 0) - (b.back ? 1 : 0)) || ((b.linked ? 10 : 0) + b.prio - (a.linked ? 10 : 0) - a.prio) || (b.teams - a.teams));
   while (raw.queue.length && left() > 12000) {
@@ -204,12 +211,14 @@ async function refresh(st, raw, opts, deadline) {
   if (d.done && !raw.queue.length) {
     const b = raw.back || (raw.back = {to: raw.firstFrom || d.from, page: 1, finished: false});
     while (!b.finished && !raw.queue.length && left() > 20000) {
-      const from = Math.max(BACKFILL_FLOOR, b.to - BACKFILL_STEP);
-      const data = await gql(Q_TOURNAMENTS, {p: b.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: from, beforeDate: b.to}});
-      const T = data.tournaments || {nodes: [], pageInfo: {}}, nodes = T.nodes || [];
-      nodes.forEach(t => (t.events || []).forEach(e => enqueue(t, e, true)));
-      if (nodes.length && b.page < ((T.pageInfo || {}).totalPages || 0)) b.page++;
-      else { b.to = from; b.page = 1; if (from <= BACKFILL_FLOOR) b.finished = true; }
+      const from = Math.max(BACKFILL_FLOOR, b.to - BACKFILL_STEP), upper = b.upper || b.to;
+      const data = await gql(Q_TOURNAMENTS, {p: b.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: from, beforeDate: upper}});
+      const T = data.tournaments;
+      if (!T && b.minSeen && b.minSeen > from && b.minSeen < upper) { b.upper = b.minSeen + 1; b.page = 1; continue; }
+      const nodes = (T && T.nodes) || [];
+      nodes.forEach(t => { if (t.startAt) b.minSeen = Math.min(b.minSeen || Infinity, t.startAt); (t.events || []).forEach(e => enqueue(t, e, true)); });
+      if (T && nodes.length && b.page < ((T.pageInfo || {}).totalPages || 0)) b.page++;
+      else { b.to = from; b.page = 1; b.upper = null; b.minSeen = null; if (from <= BACKFILL_FLOOR) b.finished = true; }
     }
     while (raw.queue.length && left() > 12000) {
       const q = raw.queue[0];
