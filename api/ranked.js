@@ -152,26 +152,26 @@ async function refresh(st, raw, opts, deadline) {
   const d = raw.disc;
   while (d.prio < PRIORITY.length && left() > 20000) {
     const data = await gql(Q_TOURNAMENTS, {p: 1, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], name: PRIORITY[d.prio], afterDate: d.from, beforeDate: d.to}});
-    (data.tournaments.nodes || []).forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
+    ((data.tournaments || {}).nodes || []).forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
     d.prio++;
   }
   while (d.page && left() > 20000) {
     const data = await gql(Q_TOURNAMENTS, {p: d.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: d.from, beforeDate: d.to}});
-    const T = data.tournaments, nodes = T.nodes || [];
+    const T = data.tournaments || {nodes: [], pageInfo: {}}, nodes = T.nodes || [];
     nodes.forEach(t => (t.events || []).forEach(e => enqueue(t, e)));
-    d.page = nodes.length && d.page < (T.pageInfo.totalPages || 0) ? d.page + 1 : 0;
+    d.page = nodes.length && d.page < ((T.pageInfo || {}).totalPages || 0) ? d.page + 1 : 0;
   }
   // 2. Upcoming doubles events for the calendar (next 60 days).
   while (d.upcoming && left() > 20000) {
     const data = await gql(Q_TOURNAMENTS, {p: d.upcoming, s: 'startAt asc', f: {upcoming: true, videogameIds: [SSBU], afterDate: now - 3600, beforeDate: now + 45 * 86400}});
-    const T = data.tournaments, nodes = T.nodes || [];
+    const T = data.tournaments || {nodes: [], pageInfo: {}}, nodes = T.nodes || [];
     nodes.forEach(t => (t.events || []).forEach(e => {
       if (!isDoubles(e)) return;
       d.upList.push({id: e.id, tid: t.id, name: t.name, event: e.name, url: t.url || ('https://www.start.gg/' + t.slug), slug: e.slug, start: e.startAt || t.startAt,
         regClose: t.registrationClosesAt || null, regOpen: !!t.isRegistrationOpen, online: e.isOnline != null ? !!e.isOnline : !!t.isOnline, na: isNA(t),
         fee: e.entryFee != null ? e.entryFee : null, teams: e.numEntrants || 0, prio: prioOf(t.name)});
     }));
-    d.upcoming = nodes.length && d.upcoming < Math.min(20, T.pageInfo.totalPages || 0) ? d.upcoming + 1 : 0;
+    d.upcoming = nodes.length && d.upcoming < Math.min(20, (T.pageInfo || {}).totalPages || 0) ? d.upcoming + 1 : 0;
   }
   if (d.upcoming === 0 && !d.upDone) {
     // The generic scan only reaches the next week or so; name searches find doubles further out.
@@ -181,7 +181,7 @@ async function refresh(st, raw, opts, deadline) {
       if (left() < 20000) return raw;
       const name = names[d.upNames++];
       const data = await gql(Q_TOURNAMENTS, {p: 1, s: 'startAt asc', f: {upcoming: true, videogameIds: [SSBU], name, afterDate: now - 3600, beforeDate: now + 60 * 86400}});
-      (data.tournaments.nodes || []).forEach(t => (t.events || []).forEach(e => {
+      ((data.tournaments || {}).nodes || []).forEach(t => (t.events || []).forEach(e => {
         if (!isDoubles(e) || d.upList.some(u => u.id === e.id)) return;
         d.upList.push({id: e.id, tid: t.id, name: t.name, event: e.name, url: t.url || ('https://www.start.gg/' + t.slug), slug: e.slug, start: e.startAt || t.startAt,
           regClose: t.registrationClosesAt || null, regOpen: !!t.isRegistrationOpen, online: e.isOnline != null ? !!e.isOnline : !!t.isOnline, na: isNA(t),
@@ -206,9 +206,9 @@ async function refresh(st, raw, opts, deadline) {
     while (!b.finished && !raw.queue.length && left() > 20000) {
       const from = Math.max(BACKFILL_FLOOR, b.to - BACKFILL_STEP);
       const data = await gql(Q_TOURNAMENTS, {p: b.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: from, beforeDate: b.to}});
-      const T = data.tournaments, nodes = T.nodes || [];
+      const T = data.tournaments || {nodes: [], pageInfo: {}}, nodes = T.nodes || [];
       nodes.forEach(t => (t.events || []).forEach(e => enqueue(t, e, true)));
-      if (nodes.length && b.page < (T.pageInfo.totalPages || 0)) b.page++;
+      if (nodes.length && b.page < ((T.pageInfo || {}).totalPages || 0)) b.page++;
       else { b.to = from; b.page = 1; if (from <= BACKFILL_FLOOR) b.finished = true; }
     }
     while (raw.queue.length && left() > 12000) {
