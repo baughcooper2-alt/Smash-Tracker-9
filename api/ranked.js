@@ -346,7 +346,7 @@ async function runUpdate(S, req, opts) {
   await S.put('public', pub);
   await S.put('lock', {until: 0, token: ''});
   // Large first collections take several runs; hand the rest to a fresh invocation.
-  if (busy && !error && (opts.hop || 0) < 80 && req && req.headers && req.headers.host) {
+  if (busy && !error && (opts.hop || 0) < 400 && req && req.headers && req.headers.host) {
     const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
     await S.put('lock', {until: Date.now() + 20000, token: next});
     // The next invocation answers at once and keeps working in the background, so this one only waits for that answer.
