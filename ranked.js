@@ -787,7 +787,7 @@ ${t.hist.length >= 2 ? `<div class="rk-kicker" style="margin:14px 0 6px">THEIR W
       const x = seasonSummary(m, s);
       if (!x) return '';
       return `<div class="rk-card" style="background:#0f1226"><div class="rk-rankbox">${emblem(x.cur, big ? 90 : 60, {unknown: !x.cur, anim: big})}<div style="flex:1;min-width:0">
-<div class="rk-kicker">${esc(s.name)} · ${dayShort(s.start)} – ${dayShort(s.end - 1)} ${x.ended ? '· FINAL' : '· <span class="rk-cd" data-cd="' + s.end + '">' + countdown(s.end - Date.now()) + '</span> LEFT'}</div>
+<div class="rk-kicker">${esc(s.name)} · ${dayShort(s.start)} – ${dayShort(s.end - 12 * 3600e3)} ${x.ended ? '· FINAL' : '· <span class="rk-cd" data-cd="' + s.end + '">' + countdown(s.end - Date.now()) + '</span> LEFT'}</div>
 <div class="rk-big" style="font-size:${big ? 30 : 22}px">${x.cur ? esc(x.cur.label.toUpperCase()) : 'IN PLACEMENTS'}</div></div></div>
 <div class="rk-grid" style="margin-top:10px"><div class="rk-stat"><span>Starting rank</span><b style="font-size:16px">${x.first ? esc(x.first.label) : '—'}</b><em>after placements · from ${num(x.startR)}</em></div>
 <div class="rk-stat"><span>${x.ended ? 'Final rank' : 'Current rank'}</span><b style="font-size:16px">${x.cur ? esc(x.cur.label) : '—'}</b><em>${num(x.endR)}</em></div>

@@ -113,14 +113,18 @@
   }
   function weekKey(ts) { const p = etParts(weekStart(ts)); return p.y + '-' + String(p.mo).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); }
 
-  // ---------- seasons: fixed blocks of N months from Jan 2026 ----------
+  // ---------- seasons: blocks of N months (3 by default) starting December 1 ----------
+  // Season 1 starts December 1, 2026 (then March, June, September, December…). Earlier blocks are preseasons.
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function seasonOf(ts, months) {
     const n = Math.max(1, Math.min(12, Math.round(months || 3)));
-    const p = etParts(ts), idx = Math.floor(((p.y - 2026) * 12 + (p.mo - 1)) / n);
-    const startM = idx * n, endM = startM + n;
-    const start = etToUtc(2026 + Math.floor(startM / 12), (startM % 12 + 12) % 12 + 1, 1, 0, 0);
-    const end = etToUtc(2026 + Math.floor(endM / 12), (endM % 12 + 12) % 12 + 1, 1, 0, 0);
-    return {idx, id: 'S' + (idx + 1), name: 'Season ' + (idx + 1), start, end, months: n};
+    const p = etParts(ts), rel = (p.y - 2026) * 12 + (p.mo - 1) - 11, idx = Math.floor(rel / n);
+    const startM = 11 + idx * n, endM = startM + n;
+    const sy = 2026 + Math.floor(startM / 12), sm = ((startM % 12) + 12) % 12;
+    const start = etToUtc(sy, sm + 1, 1, 0, 0);
+    const end = etToUtc(2026 + Math.floor(endM / 12), ((endM % 12) + 12) % 12 + 1, 1, 0, 0);
+    return idx >= 0 ? {idx, id: 'S' + (idx + 1), name: 'Season ' + (idx + 1), start, end, months: n}
+      : {idx, id: 'P' + (-idx), name: 'Preseason ' + MON[sm] + ' ' + sy, start, end, months: n};
   }
 
   // ---------- Glicko-2 (team ratings from real tournament sets) ----------

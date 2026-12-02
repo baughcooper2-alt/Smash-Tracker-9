@@ -73,13 +73,17 @@ test('Monday 6:00 AM Eastern update slot (EST and EDT)', () => {
   assert.strictEqual(C.weekKey(Date.parse('2026-12-06T23:00:00Z')), '2026-11-30');
 });
 
-test('three-month seasons and custom lengths', () => {
-  const s = C.seasonOf(Date.parse('2026-11-15T12:00:00Z'), 3);
-  assert.strictEqual(s.name, 'Season 4');
-  assert.strictEqual(new Date(s.start).toISOString(), '2026-10-01T04:00:00.000Z');
-  assert.strictEqual(new Date(s.end).toISOString(), '2027-01-01T05:00:00.000Z');
-  assert.strictEqual(C.seasonOf(Date.parse('2027-02-01T12:00:00Z'), 3).name, 'Season 5');
-  assert.strictEqual(C.seasonOf(Date.parse('2026-11-15T12:00:00Z'), 1).name, 'Season 11');
+test('three-month seasons start December 1 (Season 1 = Dec 2026 – Feb 2027)', () => {
+  const s = C.seasonOf(Date.parse('2026-12-02T12:00:00Z'), 3);
+  assert.strictEqual(s.name, 'Season 1');
+  assert.strictEqual(new Date(s.start).toISOString(), '2026-12-01T05:00:00.000Z');
+  assert.strictEqual(new Date(s.end).toISOString(), '2027-03-01T05:00:00.000Z');
+  assert.strictEqual(C.seasonOf(Date.parse('2026-12-01T05:00:00Z'), 3).name, 'Season 1', 'midnight Eastern on Dec 1');
+  assert.strictEqual(C.seasonOf(Date.parse('2026-12-01T04:59:00Z'), 3).name, 'Preseason Sep 2026');
+  assert.strictEqual(C.seasonOf(Date.parse('2027-03-15T12:00:00Z'), 3).name, 'Season 2');
+  assert.strictEqual(C.seasonOf(Date.parse('2027-12-01T12:00:00Z'), 3).name, 'Season 5');
+  assert.strictEqual(C.seasonOf(Date.parse('2026-07-04T12:00:00Z'), 3).name, 'Preseason Jun 2026');
+  assert.strictEqual(C.seasonOf(Date.parse('2027-01-15T12:00:00Z'), 1).name, 'Season 2', 'monthly seasons also start Dec 1');
 });
 
 function games(results, start, gap, extra) {
@@ -167,8 +171,8 @@ test('without enough tournament sets the rank stays a range with at most medium 
 });
 
 test('a new season softly resets toward the baseline instead of wiping progress', () => {
-  const s4 = games(Array(40).fill(1), Date.parse('2026-12-01T12:00:00Z'), 3600e3);
-  const s5 = games([1], Date.parse('2027-01-05T12:00:00Z'), 3600e3).map(m => ({...m, id: 999}));
+  const s4 = games(Array(40).fill(1), Date.parse('2026-11-01T12:00:00Z'), 3600e3);
+  const s5 = games([1], Date.parse('2026-12-05T12:00:00Z'), 3600e3).map(m => ({...m, id: 999}));
   const H = C.ourHistory(s4.concat(s5), ST, bench, null);
   const endS4 = H.pts[39].r, startS5 = H.seasons[1].startR;
   assert.ok(startS5 < endS4 && startS5 > H.anchor, 'soft reset between baseline and last rating');
