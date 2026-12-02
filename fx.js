@@ -295,6 +295,8 @@
   var SAMPLES = {
     winJingle: ['win-orchestral', 'win-victory-bout', 'win-fanfare-lick', 'win-winner-is', 'win-flag', 'win-success', 'jingle-win-sax02', 'jingle-win-hit11'],
     celebrate: ['cel-crowd-roar', 'cel-crowd-chant', 'cel-applause', 'cel-fireworks'],
+    // A crowd cheering under every win jingle (the 6-stock cheer stays saved for 6-stocks).
+    winCrowd: ['cel-crowd-roar', 'cel-crowd-chant', 'cel-applause'],
     sixFanfare: ['six-hyper-fanfare', 'six-champion'],
     sixCrowd: ['six-crowd-cheer'],
     // Loss sounds: one at random, never the same one twice in a row.
@@ -427,7 +429,7 @@
     lastPick[set] = n;
     return n;
   }
-  var lastGain = null;
+  var lastGain = null, lastQuipLen = 0;
   function sample(name, t, gain, wet){
     var buf = name && buffers[name];
     if (!buf) return 0;
@@ -453,6 +455,7 @@
   function quip(o, music, t, delay){
     var cat = o.quip || (o.kind === 'perfect' ? 'six' : o.kind === 'loss' ? 'loss' : 'win');
     var at = t + delay, len = say(cat, !!o.duo, at);
+    lastQuipLen = len || 0;
     duck(music, at, len, .3);
   }
   function playResult(kind, o){
@@ -462,8 +465,17 @@
       var jingle = pick('winJingle');
       if (!jingle) return false;
       d = sample(jingle, t, .85, .25); g = lastGain;
-      if (d < 2.5 && Math.random() < .7) sample(pick('celebrate'), t + .08, .5, .15);
-      quip(o, g, t, Math.min(1.1, Math.max(.55, d * .6)));
+      // the crowd cheers in the background the whole time the jingle plays, then fades out
+      var cd = sample(pick('winCrowd'), t + .05, .45, .15), cg = cd ? lastGain : null;
+      if (d < 2.5 && Math.random() < .35) sample('cel-fireworks', t + .15, .35, .15);
+      var qAt = Math.min(1.1, Math.max(.55, d * .6));
+      quip(o, g, t, qAt);
+      if (cg){
+        // quieter under the commentator, then a fade once the jingle (and any quip) is over
+        duck(cg, t + qAt, lastQuipLen, .4);
+        var fadeAt = Math.min(t + .05 + cd, Math.max(t + d + .8, lastQuipLen ? t + qAt + lastQuipLen + 1 : 0)) - .6;
+        if (fadeAt > t + .6){ cg.gain.setValueAtTime(.45, fadeAt); cg.gain.linearRampToValueAtTime(0.0001, fadeAt + .6); }
+      }
       return true;
     }
     if (kind === 'perfect'){
