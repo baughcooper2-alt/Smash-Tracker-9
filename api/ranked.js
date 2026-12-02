@@ -4,7 +4,8 @@
 // Environment variables (Vercel → Settings → Environment Variables):
 //   STARTGG_API_KEY            start.gg developer token (start.gg → profile → Developer Settings)
 //   SUPABASE_URL               same project as cloud sync
-//   SUPABASE_SERVICE_ROLE_KEY  server-only key, used to store the collected results (never sent to browsers)
+//   SUPABASE_SERVICE_ROLE_KEY  server-only key (or SUPABASE_SECRET_KEY); the results go in a private Storage bucket
+//                              called "ranked" that the function creates itself. Never sent to browsers.
 //   CRON_SECRET                optional; Vercel sends it with the Monday cron call
 //   RANKED_LOOKBACK_DAYS       optional, how far back the first collection goes (default 120)
 //   RANKED_MIN_TEAMS           optional, smallest event collected automatically (default 8 teams)
@@ -22,6 +23,7 @@ const SSBU = 1386;
 const PRIORITY = ['Midnight Mashers', 'Fusion Academy', 'Doubles With Marquito'];
 const BUDGET_MS = 48000;
 const RETAIN_DAYS = 400;
+const BUCKET = 'ranked';
 const NA_COUNTRIES = ['US', 'CA', 'MX', 'PR'];
 const SOUTH_AMERICA_TZ = /America\/(Sao_Paulo|Argentina|Buenos_Aires|Santiago|Bogota|Lima|Caracas|La_Paz|Montevideo|Asuncion|Guayaquil|Cayenne|Paramaribo|Guyana|Fortaleza|Recife|Belem|Manaus|Cuiaba|Campo_Grande|Porto_Velho|Boa_Vista|Rio_Branco|Araguaina|Maceio|Bahia|Santarem|Noronha|Punta_Arenas)/;
 
@@ -43,18 +45,31 @@ function store() {
   const url = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '';
   if (!url || !key) return {ok: false, get: async () => null, put: async () => { throw new Error('Supabase service key not set'); }};
-  const h = {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'};
+  // A private Supabase Storage bucket the function creates itself, so there is nothing to set up by hand.
+  // New-style secret keys (sb_secret_…) go in the apikey header only; legacy service_role JWTs in both.
+  const auth = /^sb_/.test(key) ? {apikey: key} : {apikey: key, Authorization: 'Bearer ' + key};
+  const obj = (id) => url + '/storage/v1/object/' + BUCKET + '/' + encodeURIComponent(id) + '.json';
+  let bucketReady = false;
+  const ensureBucket = async () => {
+    if (bucketReady) return;
+    const r = await fetch(url + '/storage/v1/bucket', {method: 'POST', headers: {...auth, 'Content-Type': 'application/json'}, body: JSON.stringify({id: BUCKET, name: BUCKET, public: false})});
+    const t = r.ok ? '' : await r.text();
+    if (!r.ok && !/already exists|Duplicate|409/i.test(t + r.status)) throw new Error('Could not create the ranked storage bucket (' + r.status + '): ' + t.slice(0, 120));
+    bucketReady = true;
+  };
   return {
     ok: true,
     get: async (id) => {
-      const r = await fetch(url + '/rest/v1/ranked_store?select=data&id=eq.' + encodeURIComponent(id), {headers: h});
-      if (!r.ok) throw new Error('Storage read failed (' + r.status + '). Run the ranked part of supabase/schema.sql.');
-      const rows = await r.json();
-      return rows[0] ? rows[0].data : null;
+      const r = await fetch(obj(id), {headers: auth, cache: 'no-store'});
+      if (r.ok) return await r.json();
+      const t = await r.text();
+      if (r.status === 404 || r.status === 400 && /not.?found|Bucket not found/i.test(t)) return null;
+      throw new Error('Storage read failed (' + r.status + '): ' + t.slice(0, 120));
     },
     put: async (id, data) => {
-      const r = await fetch(url + '/rest/v1/ranked_store?on_conflict=id', {method: 'POST', headers: {...h, Prefer: 'resolution=merge-duplicates,return=minimal'}, body: JSON.stringify({id, data})});
-      if (!r.ok) throw new Error('Storage write failed (' + r.status + ')');
+      await ensureBucket();
+      const r = await fetch(obj(id), {method: 'POST', headers: {...auth, 'Content-Type': 'application/json', 'x-upsert': 'true', 'cache-control': 'no-cache'}, body: JSON.stringify(data)});
+      if (!r.ok) throw new Error('Storage write failed (' + r.status + '): ' + (await r.text()).slice(0, 120));
     }
   };
 }
@@ -358,11 +373,13 @@ module.exports = async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x'), q = url.searchParams;
     if (req.method === 'GET' && !q.get('cron')) {
-      const pub = await S.get('public');
+      let pub = null, storeErr = null;
+      try { pub = await S.get('public'); } catch (e) { storeErr = String(e && e.message || e); }
       const missing = [];
       if (!sgKey()) missing.push('STARTGG_API_KEY');
       if (!S.ok) missing.push('SUPABASE_SERVICE_ROLE_KEY');
-      return send(res, 200, pub ? {...pub, meta: {...pub.meta, missing}} : {meta: {status: missing.length ? 'setup' : 'empty', missing}, teams: [], sets: [], events: [], places: [], players: {}, upcoming: []}, 'public, max-age=60, s-maxage=300');
+      if (pub) return send(res, 200, {...pub, meta: {...pub.meta, missing}}, 'public, max-age=60, s-maxage=300');
+      return send(res, 200, {meta: {status: missing.length ? 'setup' : storeErr ? 'error' : 'empty', missing, error: storeErr}, teams: [], sets: [], events: [], places: [], players: {}, upcoming: []}, 'no-store');
     }
     if (!sgKey() || !S.ok) return send(res, 503, {error: 'Ranked data is not set up: add STARTGG_API_KEY and SUPABASE_SERVICE_ROLE_KEY in Vercel, then redeploy.'});
     const slot = Math.floor(C.lastUpdateSlot(Date.now()));
