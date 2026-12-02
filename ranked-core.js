@@ -315,6 +315,9 @@
     items.sort((a, b) => (a.ts - b.ts) || (a.kind === 'bonus') - (b.kind === 'bonus'));
 
     const pts = [], seasons = [], rivals = {}, setLog = [];
+    // Rivals: everyone you've played by name (ranked games tagged to them, or sets). A new one starts at your
+    // current rating (or their linked start.gg duo's rating) and is placed quickly by double swings for 10 results.
+    const rival = (key, name) => rivals[key] || (rivals[key] = {name: String(name || 'Unnamed').trim(), r: (o.rivalSeed && o.rivalSeed(key)) || r, n: 0, g: 0, s: 0, ourW: 0, ourL: 0, last: 0, linked: !!(o.rivalSeed && o.rivalSeed(key))});
     let r = anchor, cur = null, last = null, nRanked = 0, nSet = 0, nVer = 0, placedInSeason = 0;
     const ring = [];
     const finishSeason = () => { if (cur) { cur.last = last; seasons.push(cur); } };
@@ -330,18 +333,30 @@
       let delta = 0, won = null, label = '', diff = 0, oppR = null, extra = {};
       if (it.kind === 'ranked') {
         won = it.m.result === 'W'; diff = won ? (Number(it.m.margin) || 0) : -(Number(it.m.margin) || 0);
-        oppR = anchor;
-        delta = k * movMult(it.m.margin) * ((won ? 1 : 0) - expected(r, oppR));
-        label = 'Ranked game'; nRanked++;
+        const key = nameKey(it.m.vs);
+        if (key) {
+          // A game against a named rival is rated against that rival's own rating, and theirs moves the other way.
+          const rv = rival(key, it.m.vs), e = expected(r, rv.r), mv = movMult(it.m.margin);
+          oppR = rv.r;
+          delta = k * mv * ((won ? 1 : 0) - e);
+          rv.r += (rv.n < 10 ? K * 2 : K) * mv * ((won ? 0 : 1) - (1 - e));
+          rv.n++; rv.g++; if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
+          label = 'Ranked game vs ' + rv.name; extra = {rival: key};
+        } else {
+          oppR = anchor;
+          delta = k * movMult(it.m.margin) * ((won ? 1 : 0) - expected(r, oppR));
+          label = 'Ranked game';
+        }
+        nRanked++;
       } else if (it.kind === 'set') {
         const S = it.S, key = nameKey(S.vs) || 'unnamed';
-        const rv = rivals[key] || (rivals[key] = {name: S.vs || 'Unnamed', r: (o.rivalSeed && o.rivalSeed(key)) || r, n: 0, ourW: 0, ourL: 0, linked: !!(o.rivalSeed && o.rivalSeed(key))});
+        const rv = rival(key, S.vs || 'Unnamed');
         won = it.won; oppR = rv.r;
         const mult = Math.min(S.w, S.l) === 0 ? 1.25 : 1, e = expected(r, rv.r);
         delta = k * 1.5 * mult * ((won ? 1 : 0) - e);
-        const kr = rv.n < 5 ? K * 2 : K * 1.5;
+        const kr = rv.n < 10 ? K * 2 : K * 1.5;
         rv.r += kr * mult * ((won ? 0 : 1) - (1 - e));
-        rv.n++; if (won) rv.ourW++; else rv.ourL++;
+        rv.n++; rv.s++; if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
         label = 'Set vs ' + (S.vs || 'opponent') + ' ' + S.w + '–' + S.l; nSet++;
         extra = {set: S};
         setLog.push({S, ts: it.ts, won, delta: 0, oppR});

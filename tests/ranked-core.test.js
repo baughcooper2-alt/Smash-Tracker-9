@@ -134,6 +134,17 @@ test('a set is rated once when decided, against the opponent, and moves them the
   assert.ok(last(seeded).delta > p.delta, 'beating a stronger (linked) opponent earns more');
 });
 
+test('ranked games against a named rival rate both sides, and beating a rival who has beaten you pays more', () => {
+  const vsJake = (res, start) => games(res, start, 3600e3, {vs: 'Jake'});
+  const fresh = C.ourHistory(vsJake([1], T0), ST, bench, null);
+  const afterLosses = C.ourHistory(vsJake([0, 0, 0, 0, 0, 1], T0).map((m, i) => ({...m, id: 300 + i})), ST, bench, null);
+  assert.ok(afterLosses.rivals.jake.r > afterLosses.anchor, 'rival climbs after beating us');
+  assert.ok(last(afterLosses).delta > last(fresh).delta, 'win after losing streak pays more');
+  assert.strictEqual(afterLosses.rivals.jake.g, 6); assert.strictEqual(afterLosses.rivals.jake.ourL, 5);
+  const quick = C.ourHistory(vsJake([1, 1], T0).map(m => ({...m, rq: 'quick'})), ST, bench, null);
+  assert.strictEqual(Object.keys(quick.rivals).length, 0, 'Quick Play games against a rival are not rated');
+});
+
 test('tournament sets use the opponent rating, and finishing above expectation adds a bonus', () => {
   const t = Math.floor(T0 / 1000);
   const vs = (oppR, won) => ({sets: [{ts: t, won, oppR, ga: won ? 2 : 1, gb: won ? 1 : 2, evId: 7}], events: {}});
