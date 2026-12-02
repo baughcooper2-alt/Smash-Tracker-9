@@ -80,15 +80,26 @@ function store() {
 
 // ---------- start.gg ----------
 function sgKey() { return env.STARTGG_API_KEY || env.STARTGG_TOKEN || ''; }
-let lastCall = 0, calls = 0;
+let lastCall = 0, calls = 0, hardStop = Infinity;
+// Every wait and request must end before the run's hard stop: Vercel kills a function at maxDuration (60 s),
+// and a run killed mid-wait saves nothing and never hands on to the next run.
+function stopped() { const e = new Error('start.gg rate limit'); e.rateLimited = true; return e; }
 async function gql(query, variables) {
   // start.gg allows 80 requests a minute; stay under it.
   const wait = lastCall + 1100 - Date.now();
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   for (let attempt = 0; attempt < 3; attempt++) {
+    const room = hardStop - Date.now();
+    if (room < 4000) throw stopped();
     lastCall = Date.now(); calls++;
-    const r = await fetch('https://api.start.gg/gql/alpha', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + sgKey()}, body: JSON.stringify({query, variables})});
-    if (r.status === 429 || (r.status >= 500 && attempt < 2)) { await new Promise(res => setTimeout(res, (r.status === 429 ? 8000 : 3000) * (attempt + 1))); continue; }
+    let r;
+    try { r = await fetch('https://api.start.gg/gql/alpha', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + sgKey()}, body: JSON.stringify({query, variables}), signal: AbortSignal.timeout(Math.min(25000, room - 2000))}); }
+    catch (e) { if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw stopped(); throw e; }
+    if (r.status === 429 || (r.status >= 500 && attempt < 2)) {
+      const pause = (r.status === 429 ? 8000 : 3000) * (attempt + 1);
+      if (Date.now() + pause > hardStop - 4000) throw stopped();
+      await new Promise(res => setTimeout(res, pause)); continue;
+    }
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) throw new Error('start.gg API error ' + r.status + (j && j.message ? ': ' + j.message : ''));
     if (j.errors && !j.data) throw new Error('start.gg: ' + (j.errors[0] && j.errors[0].message || 'query failed'));
@@ -361,7 +372,7 @@ async function runUpdate(S, req, opts) {
   await S.put('lock', {until: Date.now() + BUDGET_MS + 15000, token});
   let raw = (await S.get('raw')) || {}, pub = await S.get('public'), error = null;
   const prevMeta = (pub && pub.meta) || {};
-  calls = 0;
+  calls = 0; hardStop = deadline;
   try {
     if (opts.link) await linkEvent(raw, opts.link);
     await refresh(null, raw, {slot: opts.slot, force: opts.force}, deadline);
@@ -402,7 +413,7 @@ async function runUpdate(S, req, opts) {
     const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
     await S.put('lock', {until: Date.now() + 20000, token: next});
     // The next invocation answers at once and keeps working in the background, so this one only waits for that answer.
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(4000, Math.min(15000, started + 57000 - Date.now())));
     try { await fetch(proto + '://' + req.headers.host + '/api/ranked', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'continue', token: next, hop: (opts.hop || 0) + 1, slot: opts.slot}), signal: ctl.signal}); } catch (e) {}
     clearTimeout(timer);
   }
