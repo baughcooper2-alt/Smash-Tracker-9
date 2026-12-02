@@ -82,41 +82,77 @@ test('three-month seasons and custom lengths', () => {
   assert.strictEqual(C.seasonOf(Date.parse('2026-11-15T12:00:00Z'), 1).name, 'Season 11');
 });
 
-function games(results, start, gap) {
-  return results.map((w, i) => ({id: i + 1, ts: start + i * gap, mode: 'doubles', result: w ? 'W' : 'L', margin: w ? 2 : 1, me: 'a', partner: 'b'}));
+function games(results, start, gap, extra) {
+  return results.map((w, i) => ({id: i + 1, ts: start + i * gap, mode: 'doubles', result: w ? 'W' : 'L', margin: w ? 2 : 1, me: 'a', partner: 'b', ...(extra || {})}));
 }
 const ST = C.settingsOf({});
 const bench = {median: 1100, sorted: Array.from({length: 100}, (_, i) => 900 + i * 4)};
 const T0 = Date.parse('2026-10-02T12:00:00Z');
+const last = (H) => H.pts[H.pts.length - 1];
 
-test('more Quickplay wins give a higher estimate; only doubles games count', () => {
-  const hi = C.ourHistory(games(Array.from({length: 60}, (_, i) => i % 10 < 7), T0, 3600e3), ST, bench, null).pts.pop().r;
-  const lo = C.ourHistory(games(Array.from({length: 60}, (_, i) => i % 10 < 4), T0, 3600e3), ST, bench, null).pts.pop().r;
-  assert.ok(hi > lo);
-  const solo = games([1, 1, 1], T0, 3600e3).map(m => ({...m, mode: 'solo'}));
-  assert.strictEqual(C.ourHistory(solo, ST, bench, null).pts.length, 0);
+test('stock margin multiplier follows the World Football Elo goal-difference rule', () => {
+  assert.strictEqual(C.movMult(1), 1); assert.strictEqual(C.movMult(2), 1.5); near(C.movMult(3), 1.75, 1e-9); near(C.movMult(6), 2.125, 1e-9);
+  assert.strictEqual(C.movMult(0), 1);
 });
 
-test('a 70% Quickplay win rate is not treated like a 70% tournament record', () => {
-  const H = C.ourHistory(games(Array.from({length: 300}, (_, i) => i % 10 < 7), T0, 3600e3), ST, bench, null);
-  const est = H.pts.pop().r;
-  const undamped = H.anchor + 400 * Math.log10(0.7 / 0.3);
-  assert.ok(est < undamped - 50, 'damped estimate ' + est + ' vs undamped ' + undamped);
+test('ranked games: bigger wins earn more, and wins are worth less the higher you climb', () => {
+  const base = games(Array.from({length: 20}, (_, i) => i % 2 === 0), T0, 3600e3);
+  const by1 = last(C.ourHistory(base.concat(games([1], T0 + 30 * 3600e3, 1, {id: 99, margin: 1})), ST, bench, null)).delta;
+  const by6 = last(C.ourHistory(base.concat(games([1], T0 + 30 * 3600e3, 1, {id: 99, margin: 6})), ST, bench, null)).delta;
+  assert.ok(by6 > by1 * 2 && by1 > 0);
+  const high = C.ourHistory(games(Array(40).fill(1), T0, 3600e3), ST, bench, null), low = C.ourHistory(games(Array(40).fill(0), T0, 3600e3), ST, bench, null);
+  assert.ok(last(high).delta < high.pts[11].delta, 'later wins earn less');
+  assert.ok(last(high).r > last(low).r);
 });
 
-test('without verified sets the estimate stays a range with at most medium confidence', () => {
-  const p = C.ourHistory(games(Array.from({length: 400}, (_, i) => i % 3 !== 0), T0, 1800e3), ST, bench, null).pts.pop();
+test('Quick Play games are tracked but never move the rating', () => {
+  const base = games(Array.from({length: 15}, (_, i) => i % 3 !== 0), T0, 3600e3);
+  const a = C.ourHistory(base, ST, bench, null);
+  const b = C.ourHistory(base.concat(games([1, 1, 1], T0 + 40 * 3600e3, 3600e3, {rq: 'quick'}).map((m, i) => ({...m, id: 100 + i}))), ST, bench, null);
+  assert.strictEqual(last(a).r, last(b).r); assert.strictEqual(b.games.length, 18); assert.strictEqual(b.pts.length, 15);
+  const legacy = C.ourHistory(base, C.settingsOf({legacyRanked: false}), bench, null);
+  assert.strictEqual(legacy.pts.length, 0, 'games before the switch can count as Quick Play');
+});
+
+test('placements swing twice as hard as later results', () => {
+  const H = C.ourHistory(games(Array(12).fill(1), T0, 3600e3), ST, bench, null);
+  assert.ok(H.pts[9].delta > H.pts[10].delta * 1.6);
+});
+
+test('a set is rated once when decided, against the opponent, and moves them the other way', () => {
+  const set = (res, id) => games(res, T0 + 50 * 3600e3, 600e3, {rq: 'set', set: id, bo: 3, vs: 'Jake'}).map((m, i) => ({...m, id: 200 + i + (id === 's2' ? 10 : 0), ts: m.ts + (id === 's2' ? 86400e3 : 0)}));
+  const open = C.ourHistory(set([1, 0], 's1'), ST, bench, null);
+  assert.strictEqual(open.pts.length, 0); assert.strictEqual(open.openSets.length, 1);
+  const H = C.ourHistory(set([1, 0, 1, 1], 's1'), ST, bench, null);
+  assert.strictEqual(H.pts.length, 1, 'game after the decider is ignored');
+  const p = last(H), jake = H.rivals.jake;
+  assert.strictEqual(p.kind, 'set'); assert.strictEqual(p.set.w, 2); assert.strictEqual(p.set.l, 1); assert.ok(p.delta > 0);
+  assert.ok(jake.r < H.anchor && jake.ourW === 1);
+  const sweep = C.ourHistory(set([1, 1], 's1'), ST, bench, null);
+  assert.ok(last(sweep).delta > p.delta, 'a 2-0 earns more than a 2-1');
+  const seeded = C.ourHistory(set([1, 0, 1], 's1'), ST, bench, null, {rivalSeed: () => 1400});
+  assert.ok(last(seeded).delta > p.delta, 'beating a stronger (linked) opponent earns more');
+});
+
+test('tournament sets use the opponent rating, and finishing above expectation adds a bonus', () => {
+  const t = Math.floor(T0 / 1000);
+  const vs = (oppR, won) => ({sets: [{ts: t, won, oppR, ga: won ? 2 : 1, gb: won ? 1 : 2, evId: 7}], events: {}});
+  const strong = last(C.ourHistory([], ST, bench, vs(1400, true))).delta, weak = last(C.ourHistory([], ST, bench, vs(800, true))).delta;
+  assert.ok(strong > weak && weak > 0);
+  const badLoss = last(C.ourHistory([], ST, bench, vs(800, false))).delta, fairLoss = last(C.ourHistory([], ST, bench, vs(1400, false))).delta;
+  assert.ok(badLoss < fairLoss && fairLoss < 0);
+  const field = Array(15).fill(1300);
+  const won = C.ourHistory([], ST, bench, {sets: [{ts: t, won: true, oppR: 1300, ga: 2, gb: 0, evId: 7}], events: {7: {place: 1, field}}});
+  const b = last(won);
+  assert.strictEqual(b.kind, 'bonus'); assert.ok(b.delta > 0 && b.delta <= 15);
+  const flop = last(C.ourHistory([], ST, bench, {sets: [{ts: t, won: false, oppR: 900, ga: 0, gb: 2, evId: 7}], events: {7: {place: 13, field: Array(15).fill(900)}}}));
+  assert.ok(flop.delta < 0 && flop.delta >= -15);
+});
+
+test('without enough tournament sets the rank stays a range with at most medium confidence', () => {
+  const p = last(C.ourHistory(games(Array.from({length: 400}, (_, i) => i % 3 !== 0), T0, 1800e3), ST, bench, null));
   assert.ok(p.sig >= 90);
   assert.notStrictEqual(C.confidenceOf(p.sig, p.vn, ST).level, 'High');
-});
-
-test('verified sets pull the estimate toward the verified rating and tighten the range', () => {
-  const M = games(Array.from({length: 80}, (_, i) => i % 2 === 0), T0, 3600e3);
-  const plain = C.ourHistory(M, ST, bench, null).pts.pop();
-  const ver = {r: 1500, rd: 60, n: 30, hist: [], sets: Array.from({length: 30}, (_, i) => ({ts: Math.floor(T0 / 1000) + i, won: true}))};
-  const withVer = C.ourHistory(M, ST, bench, ver).pts.pop();
-  assert.ok(withVer.r > plain.r + 100);
-  assert.ok(withVer.sig < plain.sig);
 });
 
 test('a new season softly resets toward the baseline instead of wiping progress', () => {
