@@ -170,10 +170,18 @@ test('without enough tournament sets the rank stays a range with at most medium 
   assert.notStrictEqual(C.confidenceOf(p.sig, p.vn, ST).level, 'High');
 });
 
-test('a new season softly resets toward the baseline instead of wiping progress', () => {
+test('all-time ranking (the default) never resets; seasons are optional', () => {
+  const G = games(Array(40).fill(1), Date.parse('2026-11-01T12:00:00Z'), 3600e3).concat(games([1], Date.parse('2026-12-05T12:00:00Z'), 3600e3).map(m => ({...m, id: 999})));
+  const H = C.ourHistory(G, ST, bench, null);
+  assert.strictEqual(H.seasons.length, 1); assert.strictEqual(H.seasons[0].name, 'All-time');
+  assert.ok(last(H).r > H.pts[39].r, 'keeps climbing across Dec 1');
+  assert.strictEqual(C.periodOf(Date.now(), ST).id, 'ALL');
+});
+
+test('in seasons mode a new season softly resets toward the baseline instead of wiping progress', () => {
   const s4 = games(Array(40).fill(1), Date.parse('2026-11-01T12:00:00Z'), 3600e3);
   const s5 = games([1], Date.parse('2026-12-05T12:00:00Z'), 3600e3).map(m => ({...m, id: 999}));
-  const H = C.ourHistory(s4.concat(s5), ST, bench, null);
+  const H = C.ourHistory(s4.concat(s5), C.settingsOf({seasonMode: 'seasons'}), bench, null);
   const endS4 = H.pts[39].r, startS5 = H.seasons[1].startR;
   assert.ok(startS5 < endS4 && startS5 > H.anchor, 'soft reset between baseline and last rating');
   near(startS5, 0.6 * endS4 + 0.4 * H.anchor, 1e-6);
@@ -199,6 +207,11 @@ test('leaderboard records filter by time, online and region', () => {
   assert.deepStrictEqual([C.teamRecords(U, {online: 'online'})[0].w, C.teamRecords(U, {online: 'online'})[0].l], [1, 0]);
   assert.strictEqual(C.teamRecords(U, {since: 200})[0].n, 1);
   assert.strictEqual(C.teamRecords(U, {na: true})[0].n, 1);
+  // All-time records come from the server's full totals when present.
+  pub.teams[0].push(40, 10, 12, 250, 1);
+  const U2 = C.unpack(pub), all2 = C.teamRecords(U2, {});
+  assert.deepStrictEqual([all2[0].w, all2[0].l, all2[0].n, all2[0].eventCount], [40, 10, 50, 12]);
+  assert.strictEqual(C.teamRecords(U2, {online: 'online'})[0].n, 1, 'filtered views still use detailed sets');
 });
 
 console.log(n + ' tests passed');
