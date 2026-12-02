@@ -21,7 +21,7 @@ const C = require('../ranked-core.js');
 
 const SSBU = 1386;
 const PRIORITY = ['Midnight Mashers', 'Fusion Academy', 'Doubles With Marquito'];
-const BUDGET_MS = 48000;
+const BUDGET_MS = Number(process.env.RANKED_BUDGET_MS) || 48000;
 const RETAIN_DAYS = 400;
 const BUCKET = 'ranked';
 const NA_COUNTRIES = ['US', 'CA', 'MX', 'PR'];
@@ -278,6 +278,15 @@ function buildPublic(raw, meta) {
 }
 
 // ---------- handler ----------
+// Vercel's waitUntil (what @vercel/functions uses under the hood): keeps the function running after the response.
+function waitUntil(promise) {
+  try {
+    const ctx = globalThis[Symbol.for('@vercel/request-context')];
+    const c = ctx && typeof ctx.get === 'function' ? ctx.get() : null;
+    if (c && typeof c.waitUntil === 'function') { c.waitUntil(promise); return true; }
+  } catch (e) {}
+  return false;
+}
 function send(res, code, obj, cache) {
   res.statusCode = code;
   res.setHeader('Content-Type', 'application/json');
@@ -336,8 +345,10 @@ async function runUpdate(S, req, opts) {
   if (busy && !error && (opts.hop || 0) < 80 && req && req.headers && req.headers.host) {
     const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
     await S.put('lock', {until: Date.now() + 20000, token: next});
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 2500);
+    // The next invocation answers at once and keeps working in the background, so this one only waits for that answer.
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
     try { await fetch(proto + '://' + req.headers.host + '/api/ranked', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'continue', token: next, hop: (opts.hop || 0) + 1, slot: opts.slot}), signal: ctl.signal}); } catch (e) {}
+    clearTimeout(timer);
   }
   return {status: meta.status, meta: pub.meta};
 }
@@ -405,7 +416,10 @@ module.exports = async (req, res) => {
     if (action === 'continue') {
       const lock = await S.get('lock');
       if (!lock || !body.token || lock.token !== body.token) return send(res, 403, {error: 'stale continuation'});
-      return send(res, 200, await runUpdate(S, req, {token: body.token, hop: Number(body.hop) || 0, slot: body.slot || meta.slot}));
+      const work = runUpdate(S, req, {token: body.token, hop: Number(body.hop) || 0, slot: body.slot || meta.slot});
+      // On Vercel, answer right away and finish in the background; elsewhere, just wait for it.
+      if (waitUntil(work.catch(() => {}))) return send(res, 202, {status: 'continuing'});
+      return send(res, 200, await work);
     }
     if (action === 'link') {
       return send(res, 200, await runUpdate(S, req, {link: body.slug, slot: meta.slot || slot}));

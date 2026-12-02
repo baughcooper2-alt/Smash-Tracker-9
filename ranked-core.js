@@ -261,7 +261,7 @@
   // ---------- our duo: Quickplay games -> Estimated Doubles Rating ----------
   const DEFAULTS = {
     thresholdMode: 'provisional', custom: PROVISIONAL.slice(), seasonMonths: 3, minVerified: 10, minSets: 5,
-    refresh: 'weekly', qpOffset: 100, dampen: 0.55, afterGame: true, sounds: true, p1: '', p2: '', p1Tag: '', p2Tag: ''
+    refresh: 'weekly', qpOffset: 100, swing: 'normal', legacyRanked: true, setBo: 3, afterGame: true, sounds: true, p1: '', p2: '', p1Tag: '', p2Tag: ''
   };
   function settingsOf(s) { return Object.assign({}, DEFAULTS, s || {}); }
 
@@ -270,61 +270,124 @@
   // benchmark median (1000 when there's no benchmark yet).
   function qpAnchor(bench, st) { return (bench && bench.median != null ? bench.median : 1000) - (st.qpOffset || 0) * (bench && bench.median != null ? 1 : 0); }
 
-  // Turns a win share into a rating gap: 400·log10(p/(1−p)), damped because a Quickplay win isn't a tournament win.
-  function perfFromPct(p, anchor, damp) { const q = clamp(p, 0.03, 0.97); return anchor + damp * 400 * Math.log10(q / (1 - q)); }
-  function shrink(w, n, k) { return (w + (k || 12) * 0.5) / (n + (k || 12)); }
+  // ---------- the duo's Elo ladder ----------
+  // Replayed from the match log every time (so edits and deletes stay consistent). Rated results:
+  //  - Ranked games: every opponent counts as an average Quickplay team rated at the baseline; the stock margin
+  //    scales the swing (like World Football Elo uses goal difference). Quick Play games never move the rating.
+  //  - Set games against named opponents: a best-of set rated against that opponent's own ladder rating, which
+  //    moves too (zero-sum), seeded from their start.gg rating when linked.
+  //  - Verified tournament sets: rated against the opponent duo's current Glicko-2 rating, plus a bonus or penalty
+  //    for finishing above or below where the ratings say you should have.
+  const SWING = {low: 16, normal: 24, high: 32};
+  function movMult(n) { n = Math.abs(Number(n) || 0); return n <= 1 ? 1 : n === 2 ? 1.5 : (11 + n) / 8; }
+  function expected(r, opp) { return 1 / (1 + Math.pow(10, (opp - r) / 400)); }
+  function nameKey(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+  // Which queue a logged doubles game belongs to. Games logged before the mode switch existed follow the setting.
+  function queueOf(m, st) { return m.rq || (st.legacyRanked === false ? 'quick' : 'ranked'); }
 
-  // Builds the full history of our estimate: one point per doubles game, plus season summaries.
-  // ver: {r, rd, n, hist:[[weekTs, r]], sets:[{ts, won}]} for our verified duo, or null.
-  function ourHistory(matches, st, bench, ver) {
-    const D = (matches || []).filter(m => m && m.mode === 'doubles' && (m.result === 'W' || m.result === 'L')).slice().sort((a, b) => (a.ts - b.ts) || (a.id - b.id));
-    const anchor = qpAnchor(bench, st), damp = st.dampen || 0.55, M = 20;
-    const pts = [], seasons = [];
-    let lw = 0, ln = 0, sw = 0, sn = 0, carry = anchor, cur = null, last = null;
-    const ring = [], sdRing = [];
-    const verSets = ver && ver.sets ? ver.sets.slice().sort((a, b) => a.ts - b.ts) : [];
-    const verAt = (ts) => {
-      if (!ver) return null;
-      let n = 0; for (const s of verSets) { if (s.ts * 1000 <= ts) n++; else break; }
-      if (!n) return null;
-      let r = ver.r;
-      if (ver.hist && ver.hist.length) { const h = ver.hist.filter(x => x[0] <= ts); if (h.length) r = h[h.length - 1][1]; else r = ver.hist[0][1]; }
-      return {r, n};
-    };
+  function ourHistory(matches, st, bench, ver, opts) {
+    const o = opts || {};
+    const games = (matches || []).filter(m => m && m.mode === 'doubles' && (m.result === 'W' || m.result === 'L')).slice().sort((a, b) => (a.ts - b.ts) || (a.id - b.id));
+    const anchor = qpAnchor(bench, st), K = SWING[st.swing] || SWING.normal;
+    // Build the timeline of rated items.
+    const items = [], sets = {}, openSets = [];
+    games.forEach(m => {
+      const q = queueOf(m, st);
+      if (q === 'ranked') items.push({kind: 'ranked', ts: m.ts, m});
+      else if (q === 'set' && m.set) (sets[m.set] = sets[m.set] || {id: m.set, bo: m.bo || 3, vs: m.vs || '', games: []}).games.push(m);
+    });
+    Object.values(sets).forEach(S => {
+      const need = Math.floor((S.bo || 3) / 2) + 1;
+      let w = 0, l = 0, end = null;
+      S.games.forEach(m => { if (end) return; if (m.result === 'W') w++; else l++; if (w >= need || l >= need) end = m; });
+      S.w = w; S.l = l;
+      if (end) items.push({kind: 'set', ts: end.ts, m: end, S, won: w > l});
+      else openSets.push(S);
+    });
+    const vsets = ver && ver.sets ? ver.sets : [];
+    const lastOfEvent = {};
+    vsets.forEach(v => { if (!lastOfEvent[v.evId] || v.ts > lastOfEvent[v.evId]) lastOfEvent[v.evId] = v.ts; });
+    vsets.forEach(v => items.push({kind: 'verified', ts: v.ts * 1000, v}));
+    if (ver && ver.events) Object.keys(ver.events).forEach(id => {
+      const e = ver.events[id];
+      if (lastOfEvent[id] != null && e.place && e.field && e.field.length >= 4) items.push({kind: 'bonus', ts: lastOfEvent[id] * 1000 + 1, e});
+    });
+    items.sort((a, b) => (a.ts - b.ts) || (a.kind === 'bonus') - (b.kind === 'bonus'));
+
+    const pts = [], seasons = [], rivals = {}, setLog = [];
+    // Rivals: everyone you've played by name (ranked games tagged to them, or sets). A new one starts at your
+    // current rating (or their linked start.gg duo's rating) and is placed quickly by double swings for 10 results.
+    const rival = (key, name) => rivals[key] || (rivals[key] = {name: String(name || 'Unnamed').trim(), r: (o.rivalSeed && o.rivalSeed(key)) || r, n: 0, g: 0, s: 0, ourW: 0, ourL: 0, last: 0, linked: !!(o.rivalSeed && o.rivalSeed(key))});
+    let r = anchor, cur = null, last = null, nRanked = 0, nSet = 0, nVer = 0, placedInSeason = 0;
+    const ring = [];
     const finishSeason = () => { if (cur) { cur.last = last; seasons.push(cur); } };
-    D.forEach((m, i) => {
-      const sea = seasonOf(m.ts, st.seasonMonths);
+    items.forEach(it => {
+      const sea = seasonOf(it.ts, st.seasonMonths);
       if (!cur || cur.id !== sea.id) {
-        if (cur) { finishSeason(); carry = 0.6 * last.r + 0.4 * anchor; }
-        cur = {...sea, startR: carry, games: 0, w: 0, peakIdx: null, peak: null, first: i};
-        sw = 0; sn = 0;
+        if (cur) { finishSeason(); r = 0.6 * r + 0.4 * anchor; }
+        cur = {...sea, startR: r, games: 0, w: 0, peak: null};
+        placedInSeason = 0;
       }
-      const won = m.result === 'W', diff = won ? (Number(m.margin) || 0) : -(Number(m.margin) || 0);
-      ln++; sn++; if (won) { lw++; sw++; }
-      ring.push(won ? 1 : 0); if (ring.length > 50) ring.shift();
-      sdRing.push(diff); if (sdRing.length > 50) sdRing.shift();
-      const pl = shrink(lw, ln), ps = shrink(sw, sn), pr = shrink(ring.reduce((a, b) => a + b, 0), ring.length);
-      const pB = 0.45 * pr + 0.35 * ps + 0.20 * pl;
-      const stockAdj = clamp(mean(sdRing) * 10, -35, 35);
-      const perf = perfFromPct(pB, anchor, damp) + stockAdj;
-      let est = (carry * M + perf * sn) / (M + sn);
-      const v = verAt(m.ts);
-      let wv = 0;
-      if (v) { wv = v.n / (v.n + 15); est = (1 - wv) * est + wv * v.r; }
-      // Uncertainty: shrinks with games and verified sets, grows when results swing a lot.
-      const nEff = Math.min(ln, 400) + 10 * (v ? v.n : 0);
+      const placement = it.kind !== 'bonus' && placedInSeason < 10;
+      const k = placement ? K * 2 : K;
+      let delta = 0, won = null, label = '', diff = 0, oppR = null, extra = {};
+      if (it.kind === 'ranked') {
+        won = it.m.result === 'W'; diff = won ? (Number(it.m.margin) || 0) : -(Number(it.m.margin) || 0);
+        const key = nameKey(it.m.vs);
+        if (key) {
+          // A game against a named rival is rated against that rival's own rating, and theirs moves the other way.
+          const rv = rival(key, it.m.vs), e = expected(r, rv.r), mv = movMult(it.m.margin);
+          oppR = rv.r;
+          delta = k * mv * ((won ? 1 : 0) - e);
+          rv.r += (rv.n < 10 ? K * 2 : K) * mv * ((won ? 0 : 1) - (1 - e));
+          rv.n++; rv.g++; if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
+          label = 'Ranked game vs ' + rv.name; extra = {rival: key};
+        } else {
+          oppR = anchor;
+          delta = k * movMult(it.m.margin) * ((won ? 1 : 0) - expected(r, oppR));
+          label = 'Ranked game';
+        }
+        nRanked++;
+      } else if (it.kind === 'set') {
+        const S = it.S, key = nameKey(S.vs) || 'unnamed';
+        const rv = rival(key, S.vs || 'Unnamed');
+        won = it.won; oppR = rv.r;
+        const mult = Math.min(S.w, S.l) === 0 ? 1.25 : 1, e = expected(r, rv.r);
+        delta = k * 1.5 * mult * ((won ? 1 : 0) - e);
+        const kr = rv.n < 10 ? K * 2 : K * 1.5;
+        rv.r += kr * mult * ((won ? 0 : 1) - (1 - e));
+        rv.n++; rv.s++; if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
+        label = 'Set vs ' + (S.vs || 'opponent') + ' ' + S.w + '–' + S.l; nSet++;
+        extra = {set: S};
+        setLog.push({S, ts: it.ts, won, delta: 0, oppR});
+      } else if (it.kind === 'verified') {
+        const v = it.v; won = v.won; oppR = v.oppR;
+        const mult = v.ga != null && v.gb != null && Math.min(v.ga, v.gb) === 0 && Math.max(v.ga, v.gb) >= 2 ? 1.25 : 1;
+        delta = k * 1.5 * mult * ((won ? 1 : 0) - expected(r, oppR));
+        label = 'Tournament set'; nVer++;
+        extra = {v};
+      } else {
+        const e = it.e, expectPlace = 1 + e.field.filter(x => x > r).length;
+        delta = clamp(Math.round(10 * Math.log2(expectPlace / e.place)), -15, 15);
+        label = 'Tournament finish ' + e.place + ' (expected ~' + expectPlace + ')';
+        extra = {e, expectPlace};
+      }
+      r += delta;
+      if (setLog.length && it.kind === 'set') setLog[setLog.length - 1].delta = delta;
+      if (won != null) { ring.push(won ? 1 : 0); if (ring.length > 60) ring.shift(); placedInSeason++; cur.games++; if (won) cur.w++; }
+      // Uncertainty: shrinks with rated results (sets and verified sets count more), grows with swingy results.
+      const nEff = Math.min(nRanked, 400) + 3 * nSet + 10 * nVer;
       const blocks = [];
-      for (let b = Math.max(0, i + 1 - 100); b + 10 <= i + 1; b += 10) { let w = 0; for (let j = b; j < b + 10; j++) if (D[j].result === 'W') w++; blocks.push(w / 10); }
-      // Swingy Quickplay results matter less once verified sets carry the estimate.
-      let sig = 30 + 290 / Math.sqrt(1 + nEff / 30) + (blocks.length >= 3 ? stdev(blocks) * 150 : 40) * (1 - wv);
-      if (!v || v.n < (st.minVerified || 10)) sig = Math.max(sig, 90);
-      const p = {i, ts: m.ts, id: m.id, won, diff, r: est, lo: est - sig, hi: est + sig, sig, season: sea.id, vn: v ? v.n : 0, m};
+      for (let b = 0; b + 10 <= ring.length; b += 10) blocks.push(ring.slice(b, b + 10).reduce((x, y) => x + y, 0) / 10);
+      const wv = nVer / (nVer + 15);
+      let sig = 30 + 290 / Math.sqrt(1 + nEff / 30) + (blocks.length >= 3 ? stdev(blocks) * 120 : 35) * (1 - wv);
+      if (nVer < (st.minVerified || 10)) sig = Math.max(sig, 90);
+      const p = {i: pts.length, ts: it.ts, id: it.m ? it.m.id : null, kind: it.kind, label, won, diff, delta, oppR, r, lo: r - sig, hi: r + sig, sig, season: sea.id, vn: nVer, m: it.m || null, ...extra};
       pts.push(p); last = p;
-      cur.games++; if (won) cur.w++;
-      if (cur.games >= 10 && (cur.peak == null || est > cur.peak)) { cur.peak = est; cur.peakIdx = i; }
+      if (placedInSeason >= 10 && (cur.peak == null || r > cur.peak)) cur.peak = r;
     });
     finishSeason();
-    return {pts, seasons, anchor};
+    return {pts, seasons, anchor, games, rivals, setLog, openSets, K};
   }
 
   // Division with a small demotion buffer, so one loss on a boundary doesn't flip the rank back and forth.
@@ -333,7 +396,7 @@
     let curIdx = null, season = null, placed = 0;
     pts.forEach(p => {
       if (p.season !== season) { season = p.season; placed = 0; curIdx = null; }
-      placed++;
+      if (p.kind !== 'bonus') placed++;
       const raw = divisionOf(p.r, divs).index;
       if (placed < 10) { out.push(null); return; }
       if (curIdx == null) curIdx = raw;
@@ -371,5 +434,5 @@
 
   return {TIERS, PROVISIONAL, CAL_PCT, DEFAULTS, ACH, tierFloors, divisions, divisionOf, rangeLabel, clamp, quantile, mean, stdev, percentileOf,
     etParts, etToUtc, weekStart, weekKey, lastUpdateSlot, seasonOf, glickoPeriod, winProb, rateTeams, duoKey, unpack, teamRecords, benchmark,
-    settingsOf, qpAnchor, perfFromPct, ourHistory, divisionTrack, confidenceOf, G_BASE};
+    settingsOf, qpAnchor, ourHistory, movMult, expected, nameKey, queueOf, SWING, divisionTrack, confidenceOf, G_BASE};
 });

@@ -103,12 +103,19 @@
         const mine = s.a === team.i, oppI = mine ? s.b : s.a, won = (s.w === 0) === mine;
         return {ts: s.ts, won, opp: U.teams[oppI], ev: U.events[s.e], gs: mine ? [s.ga, s.gb] : [s.gb, s.ga], g1lost: s.g1 >= 0 && ((s.g1 === 0) !== mine)};
       }).sort((a, b) => a.ts - b.ts);
-      const places = U.places.filter(p => p.t === team.i).map(p => ({ev: U.events[p.e], place: p.place}));
+      const places = U.places.filter(p => p.t === team.i).map(p => ({ev: U.events[p.e], e: p.e, place: p.place}));
       ver = {r: team.r, rd: team.rd, n: sets.length, hist: team.hist.map(h => [h[0] * 1000, h[1]]), sets, places, team};
     }
-    const H = C.ourHistory(matches, st, bench, ver);
+    // What the ladder needs from the verified data: each set against the opponent's current rating, and each
+    // event's finish with the field's ratings (for the placement bonus).
+    const core = ver ? {sets: ver.sets.map(x => ({ts: x.ts, won: x.won, oppR: x.opp.r, ga: x.gs[0], gb: x.gs[1], evId: x.ev.id})),
+      events: Object.fromEntries(ver.places.map(p => [p.ev.id, {place: p.place, field: U.places.filter(q => q.e === p.e && q.t !== team.i).map(q => U.teams[q.t].r)}]))} : null;
+    const links = st.rivalLinks || {};
+    const H = C.ourHistory(matches, st, bench, core, {rivalSeed: (k) => links[k] && U && U.byKey[links[k]] ? U.byKey[links[k]].r : null});
     const track = C.divisionTrack(H.pts, divs);
-    const m = {st, bench, floors, divs, ver, team, H, track, ourKey};
+    const G = H.games.map(g => ({ts: g.ts, won: g.result === 'W', diff: g.result === 'W' ? (Number(g.margin) || 0) : -(Number(g.margin) || 0), m: g, q: C.queueOf(g, st), season: C.seasonOf(g.ts, st.seasonMonths).id}));
+    const Rr = H.pts.filter(p => p.won != null);
+    const m = {st, bench, floors, divs, ver, team, H, track, ourKey, G, Rr};
     memo = {m, matches, pub, key};
     return m;
   }
@@ -117,9 +124,8 @@
 
   function now(m) {
     const P = m.H.pts, last = P[P.length - 1] || null, t = Date.now(), sea = C.seasonOf(t, m.st.seasonMonths);
-    const inSeason = P.filter(p => p.season === sea.id);
-    const verInSeason = m.ver ? m.ver.sets.filter(s => s.ts * 1000 >= sea.start && s.ts * 1000 < sea.end) : [];
-    const placedRaw = inSeason.length + verInSeason.length, placed = Math.min(10, placedRaw);
+    const inSeason = m.Rr.filter(p => p.season === sea.id), seasonGames = m.G.filter(g => g.season === sea.id);
+    const placedRaw = inSeason.length, placed = Math.min(10, placedRaw);
     const wk = C.weekStart(t), before = P.filter(p => p.ts < wk), wkStart = before.length ? before[before.length - 1].r : null;
     const idx = last ? m.track[last.i] : null;
     const div = last ? (idx != null ? {...m.divs[idx], next: m.divs[idx + 1] || null} : C.divisionOf(last.r, m.divs)) : null;
@@ -127,7 +133,7 @@
     let peakIdx = null, peakAt = null;
     m.track.forEach((d, i) => { if (d != null && (peakIdx == null || d > peakIdx)) { peakIdx = d; peakAt = P[i].ts; } });
     const sw = inSeason.filter(p => p.won).length;
-    return {last, sea, inSeason, placed, placing: placedRaw < 10, div, divLive: last ? C.divisionOf(last.r, m.divs) : null, conf,
+    return {last, sea, inSeason, seasonGames, placed, placing: placedRaw < 10, div, divLive: last ? C.divisionOf(last.r, m.divs) : null, conf,
       weekly: last && wkStart != null ? last.r - wkStart : null, seasonPct: inSeason.length ? sw / inSeason.length : null, sw, sl: inSeason.length - sw,
       peak: peakIdx != null ? m.divs[peakIdx] : null, peakAt, pct: last ? percentile(last.r, m) : null,
       pctLo: last ? percentile(last.lo, m) : null, pctHi: last ? percentile(last.hi, m) : null,
@@ -186,6 +192,19 @@ ${chev}${crown}</svg>`;
 
   // ---------- CSS ----------
   const CSS = `
+.rk-modebar{--rk-gold:#ffd23c;--rk-green:#2fe08a;--rk-red:#ff3b55;--rk-dim:rgba(232,235,255,.62);display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:10px 14px;border-radius:14px;color:#fff;
+  background:linear-gradient(120deg,#1a1f3d,#0b0d1a);border:1px solid rgba(255,210,60,.3);box-shadow:0 10px 24px -16px rgba(0,0,0,.6);font-size:12.5px;font-weight:700}
+.rk-modebar .rk-seg{display:inline-flex;background:#05060c;border:1px solid rgba(255,255,255,.16);border-radius:8px;overflow:hidden;transform:skewX(-10deg)}
+.rk-modebar .rk-seg button{background:none;border:0;color:#cfd3ef;padding:8px 12px;font-weight:900;font-size:11.5px;letter-spacing:.08em;cursor:pointer}
+.rk-modebar .rk-seg button > span{display:inline-block;transform:skewX(10deg)}
+.rk-modebar .rk-seg button.on.r{background:var(--rk-gold);color:#141414}.rk-modebar .rk-seg button.on.q{background:#5b6078;color:#fff}.rk-modebar .rk-seg button.on.s{background:#e4202d;color:#fff}
+.rk-modebar .info{flex:1 1 220px;min-width:0;color:rgba(232,235,255,.85);line-height:1.4}.rk-modebar .info b{color:#fff}
+.rk-modebar .chip{background:#262b4d;color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:5px 10px;font-weight:800;font-size:11px;cursor:pointer}
+.rk-modebar .chip.on{background:var(--rk-gold);color:#141414}
+.rk-modebar input{background:#05060c;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:7px 9px;font:inherit;font-size:12.5px;min-width:0;width:150px}
+.rk-modebar .go{background:var(--rk-gold);color:#141414;border:0;border-radius:6px;padding:8px 12px;font-weight:900;font-size:11.5px;letter-spacing:.06em;cursor:pointer;transform:skewX(-10deg)}
+.rk-modebar .go.ghost{background:#262b4d;color:#fff}
+.rk-modebar .score{font-size:20px;font-weight:900;font-style:italic;color:var(--rk-gold)}
 .rk-ov,.rk-toast{--rk-bg:#0d0f1c;--rk-card:#161a2e;--rk-card2:#1d2240;--rk-line:rgba(255,255,255,.09);--rk-text:#f2f3fb;--rk-dim:rgba(232,235,255,.62);--rk-gold:#ffd23c;--rk-red:#ff3b55;--rk-green:#2fe08a;--rk-blue:#4ea2ff}
 .rk{--rk-bg:#0d0f1c;--rk-card:#161a2e;--rk-card2:#1d2240;--rk-line:rgba(255,255,255,.09);--rk-text:#f2f3fb;--rk-dim:rgba(232,235,255,.62);--rk-gold:#ffd23c;--rk-red:#ff3b55;--rk-green:#2fe08a;--rk-blue:#4ea2ff;
   color:var(--rk-text);max-width:1500px;margin:0 auto;padding:18px clamp(12px,3vw,26px) 24px;display:flex;flex-direction:column;gap:16px;font-feature-settings:"tnum"}
@@ -267,6 +286,7 @@ ${chev}${crown}</svg>`;
 .rk-table tr.rk-row:hover td{background:rgba(255,255,255,.08)}
 .rk-table tr.rk-us td{background:rgba(255,210,60,.13);border-top:1px dashed rgba(255,210,60,.6);border-bottom:1px dashed rgba(255,210,60,.6)}
 .rk-table tr.rk-usv td{background:rgba(47,224,138,.14)}
+.rk-table tr.rk-rival td{background:rgba(228,32,45,.12);border-top:1px dashed rgba(228,32,45,.5);border-bottom:1px dashed rgba(228,32,45,.5)}
 .rk-table tr.anim{animation:rkRowIn .45s cubic-bezier(.2,.8,.2,1) both}
 @keyframes rkRowIn{from{opacity:0;transform:translateX(-14px)}}
 .rk-tblwrap{overflow-x:auto;margin:0 -4px;padding:0 4px}
@@ -377,14 +397,14 @@ ${meta.status === 'error' && meta.error && net.state !== 'error' ? `<div class="
   // ---------- hero ----------
   function hero(m, n) {
     const last = n.last, sea = n.sea, left = sea.end - Date.now();
-    const meFav = favCombo(n.inSeason.length ? n.inSeason : m.H.pts.slice(-50), 'me'), paFav = favCombo(n.inSeason.length ? n.inSeason : m.H.pts.slice(-50), 'partner');
+    const pool = n.seasonGames.length ? n.seasonGames : m.G.slice(-50), meFav = favCombo(pool, 'me'), paFav = favCombo(pool, 'partner');
     const banners = `<div class="rk-banners">
 <div class="rk-banner" style="--pc:#d4283a"><small>P1</small><div class="rk-port">${portrait(meFav, true)}</div><div class="rk-who"><span>COOPER</span></div></div>
 <div class="rk-banner" style="--pc:#1f6fd0"><small>P2</small><div class="rk-port">${portrait(paFav, true)}</div><div class="rk-who"><span>NATHAN</span></div></div></div>`;
     if (!last) {
       return `<section class="rk-hero"><div style="display:flex;flex-direction:column;gap:14px"><div class="rk-rankbox">${emblem(null, 120, {unknown: true, anim: true})}
 <div><div class="rk-kicker">${esc(sea.name)} · DOUBLES</div><div class="rk-tier" style="--glow:#8a8fa8">UNRANKED</div>
-<div class="rk-sm" style="margin-top:6px">Log 2v2 games to play your 10 placement matches.</div></div></div>${placementPips(m, n)}</div>${banners}</section>`;
+<div class="rk-sm" style="margin-top:6px">${m.G.length ? 'Your logged games are all Quick Play. Switch the Session tab to RANKED (or play a SET) to start your 10 placement matches.' : 'Log ranked 2v2 games or sets to play your 10 placement matches.'}</div></div></div>${placementPips(m, n)}</div>${banners}</section>`;
     }
     const d = n.placing ? null : n.div;
     const glow = d ? d.tier.glow : '#8a8fa8';
@@ -404,7 +424,7 @@ ${n.placing ? placementPips(m, n) : `<div><div style="display:flex;justify-conte
 <div class="rk-stat"><span>Rating</span><b>${num(last.r)}</b><em>${num(last.lo)}–${num(last.hi)}</em></div>
 <div class="rk-stat"><span>This week</span><b style="color:${n.weekly > 0 ? 'var(--rk-green)' : n.weekly < 0 ? 'var(--rk-red)' : '#fff'}">${n.weekly == null ? '—' : sign(n.weekly)}</b><em>since Monday</em></div>
 <div class="rk-stat"><span>Percentile</span><b>${topLabel(n.pct)}</b><em>${n.pct == null ? 'needs ' + 20 + '+ benchmark teams' : 'estimated · ' + topLabel(n.pctHi) + ' to ' + topLabel(n.pctLo)}</em></div>
-<div class="rk-stat"><span>Season win %</span><b>${pct(n.seasonPct)}</b><em>${n.sw}–${n.sl}</em></div>
+<div class="rk-stat"><span>Season record</span><b>${pct(n.seasonPct)}</b><em>${n.sw}–${n.sl} rated</em></div>
 <div class="rk-stat"><span>Highest rank</span><b style="font-size:17px">${n.peak ? esc(n.peak.label) : '—'}</b><em>${n.peakAt ? dayShort(n.peakAt) : 'after placements'}</em></div>
 </div></div>
 <div style="display:flex;flex-direction:column;gap:12px;min-width:0">${banners}
@@ -416,25 +436,23 @@ ${n.placing ? placementPips(m, n) : `<div><div style="display:flex;justify-conte
     const d = Math.floor(ms / 86400e3), h = Math.floor(ms / 3600e3) % 24, mi = Math.floor(ms / 60e3) % 60;
     return d + 'D ' + String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
   }
-  // First 10 results of the season (Quickplay doubles games and verified sets in time order).
+  // First 10 rated results of the season (ranked games, sets and tournament sets in time order).
+  const KIND = {ranked: 'RANKED GAME', set: 'SET', verified: 'TOURNAMENT SET'};
   function placementList(m, n) {
-    const sea = n.sea, out = [];
-    n.inSeason.forEach(p => out.push({ts: p.ts, won: p.won, v: false, p}));
-    if (m.ver) m.ver.sets.forEach(s => { if (s.ts * 1000 >= sea.start && s.ts * 1000 < sea.end) out.push({ts: s.ts * 1000, won: s.won, v: true, s}); });
-    return out.sort((a, b) => a.ts - b.ts).slice(0, 10);
+    return n.inSeason.slice(0, 10).map(p => ({ts: p.ts, won: p.won, v: p.kind === 'verified', s: p.kind === 'set', p}));
   }
   function placementPips(m, n, fresh, compact) {
     const L = placementList(m, n);
     return `<div>${compact ? '' : `<div class="rk-kicker" style="margin-bottom:8px">PLACEMENT MATCHES · ${L.length} / 10</div>`}<div class="rk-pips">${Array.from({length: 10}, (_, i) => {
       const x = L[i];
-      return `<div class="rk-pip ${x ? (x.won ? 'w' : 'l') : ''} ${x && x.v ? 'v' : ''} ${fresh && i === L.length - 1 ? 'new' : ''}" title="${x ? (x.v ? 'Verified set · ' : 'Quickplay · ') + day(x.ts) : 'Not played'}"><span>${x ? (x.won ? 'W' : 'L') : i + 1}</span></div>`;
-    }).join('')}</div>${compact ? '' : '<div class="rk-sm" style="margin-top:6px">Gold frame = verified tournament set. Your rank is revealed after match 10.</div>'}</div>`;
+      return `<div class="rk-pip ${x ? (x.won ? 'w' : 'l') : ''} ${x && x.v ? 'v' : ''} ${fresh && i === L.length - 1 ? 'new' : ''}" title="${x ? KIND[x.p.kind] + ' · ' + day(x.ts) : 'Not played'}"><span>${x ? (x.won ? 'W' : 'L') : i + 1}</span></div>`;
+    }).join('')}</div>${compact ? '' : '<div class="rk-sm" style="margin-top:6px">Gold frame = tournament set. Your rank is revealed after result 10.</div>'}</div>`;
   }
 
   // ---------- overview ----------
   function chart(m, mode) {
     const P = m.H.pts;
-    if (P.length < 2) return '<div class="rk-empty">The ranking graph appears after a couple of doubles games.</div>';
+    if (P.length < 2) return '<div class="rk-empty">The ranking graph appears after a couple of ranked games or sets.</div>';
     const sea = C.seasonOf(Date.now(), m.st.seasonMonths);
     let pts = mode === 'season' ? P.filter(p => p.season === sea.id) : P;
     if (pts.length < 2) pts = P.slice(-30);
@@ -458,10 +476,10 @@ ${n.placing ? placementPips(m, n) : `<div><div style="display:flex;justify-conte
 ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${line}" fill="none" stroke="#ffd23c" stroke-width="2.4" stroke-linejoin="round" style="stroke-dasharray:4000;stroke-dashoffset:4000;animation:rkDraw 1.6s ease forwards"/>
 <circle cx="${x(lastP.ts)}" cy="${y(lastP.r)}" r="5" fill="#ffd23c" stroke="#000"/>${yl}${ticks.join('')}</svg>
 <style>@keyframes rkDraw{to{stroke-dashoffset:0}}</style>
-<div class="rk-legend"><span><i style="background:#ffd23c"></i>Estimated rating after each doubles game</span><span><i style="background:rgba(78,162,255,.5)"></i>Uncertainty range</span><span><i style="background:#fff;opacity:.4"></i>Division lines</span></div>`;
+<div class="rk-legend"><span><i style="background:#ffd23c"></i>Rating after each ranked game, set and tournament set</span><span><i style="background:rgba(78,162,255,.5)"></i>Uncertainty range</span><span><i style="background:#fff;opacity:.4"></i>Division lines</span></div>`;
   }
   function perfStats(m) {
-    const P = m.H.pts;
+    const P = m.G;
     if (!P.length) return '<div class="rk-empty">No doubles games yet.</div>';
     const wr = (L) => L.length ? L.filter(p => p.won).length / L.length : null;
     const sea = C.seasonOf(Date.now(), m.st.seasonMonths), S = P.filter(p => p.season === sea.id);
@@ -473,7 +491,7 @@ ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${
       ['Lifetime win %', pct(wr(P)), W + '–' + (P.length - W)], ['Season win %', pct(wr(S)), S.length + ' games'],
       ['Last 10', pct(wr(P.slice(-10))), Math.min(10, P.length) + ' games'], ['Last 25', pct(wr(P.slice(-25))), Math.min(25, P.length) + ' games'],
       ['Last 50', pct(last50), Math.min(50, P.length) + ' games'], ['Last 100', pct(wr(P.slice(-100))), Math.min(100, P.length) + ' games'],
-      ['Games played', num(P.length), 'all doubles'], ['Wins / losses', W + ' / ' + (P.length - W), ''],
+      ['Games played', num(P.length), P.filter(p => p.q === 'quick').length + ' Quick Play · ' + P.filter(p => p.q !== 'quick').length + ' ranked / set'], ['Wins / losses', W + ' / ' + (P.length - W), ''],
       ['Avg stock diff', (C.mean(P.map(p => p.diff)) >= 0 ? '+' : '') + C.mean(P.map(p => p.diff)).toFixed(2), 'per game'],
       ['Stocks left in wins', avgRem == null ? '—' : avgRem.toFixed(2), 'team average'], ['Avg damage dealt', '—', 'not tracked by the logger'],
       ['Longest win streak', String(best), 'doubles'],
@@ -483,7 +501,7 @@ ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${
   }
   function combos(m, limit) {
     const c = {};
-    m.H.pts.forEach(p => { const k = [p.m.me, p.m.partner].join('|'); const x = c[k] || (c[k] = {me: p.m.me, pa: p.m.partner, w: 0, n: 0, last: 0}); x.n++; if (p.won) x.w++; x.last = p.ts; });
+    m.G.forEach(p => { const k = [p.m.me, p.m.partner].join('|'); const x = c[k] || (c[k] = {me: p.m.me, pa: p.m.partner, w: 0, n: 0, last: 0}); x.n++; if (p.won) x.w++; x.last = p.ts; });
     const L = Object.values(c).sort((a, b) => b.n - a.n).slice(0, limit || 10);
     if (!L.length) return '<div class="rk-empty">No doubles games yet.</div>';
     return `<div class="rk-tblwrap" data-noswipe><table class="rk-table"><tr><th>COOPER + NATHAN</th><th>GAMES</th><th>W–L</th><th>WIN %</th><th class="rk-hide-sm">LAST</th></tr>${L.map(x => `<tr><td><span style="display:inline-flex;gap:6px;align-items:center">${portraitSm(x.me)}${portraitSm(x.pa)}<b>${esc(api.nameOf(x.me))} + ${esc(api.nameOf(x.pa))}</b></span></td><td>${x.n}</td><td>${x.w}–${x.n - x.w}</td><td><b>${pct(x.w / x.n)}</b></td><td class="rk-hide-sm">${dayShort(x.last)}</td></tr>`).join('')}</table></div>`;
@@ -505,7 +523,7 @@ ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${
   function placementCard(m, n) {
     const L = placementList(m, n);
     if (!L.length) return '<div class="rk-empty">Your first 10 doubles results of the season are your placement matches.</div>';
-    return `${placementPips(m, n)}<div class="rk-list" style="margin-top:10px">${L.map((x, i) => `<div class="rk-li"><b style="width:22px">${i + 1}</b><span class="rk-pill ${x.v ? 'ver' : ''}">${x.v ? 'VERIFIED SET' : 'QUICKPLAY'}</span><div class="grow"><div class="t" style="color:${x.won ? 'var(--rk-green)' : 'var(--rk-red)'}">${x.won ? 'WIN' : 'LOSS'}${x.v ? ' vs ' + esc(x.s.opp.name || x.s.opp.n1 + ' / ' + x.s.opp.n2) : ''}</div><div class="d">${when(x.ts)}${x.p ? ' · ' + esc(api.nameOf(x.p.m.me)) + ' + ' + esc(api.nameOf(x.p.m.partner)) : x.s ? ' · ' + esc(x.s.ev.tName) : ''}</div></div>${x.p ? '<b>' + num(x.p.r) + '</b>' : ''}</div>`).join('')}</div>`;
+    return `${placementPips(m, n)}<div class="rk-list" style="margin-top:10px">${L.map((x, i) => `<div class="rk-li"><b style="width:22px">${i + 1}</b><span class="rk-pill ${x.v ? 'ver' : ''}">${KIND[x.p.kind]}</span><div class="grow"><div class="t" style="color:${x.won ? 'var(--rk-green)' : 'var(--rk-red)'}">${x.won ? 'WIN' : 'LOSS'} · ${esc(resultLine(x.p))}</div><div class="d">${when(x.ts)}</div></div><b>${sign(x.p.delta)}</b></div>`).join('')}</div>`;
   }
   function verifiedCard(m) {
     if (!m.ver) return `<div class="rk-empty">No verified tournament results yet.<br>Set your start.gg players in <a href="#" data-act="view" data-v="settings" class="rk-link">Settings</a>, then link events you played from the <a href="#" data-act="view" data-v="calendar" class="rk-link">Calendar</a>.</div>`;
@@ -514,6 +532,13 @@ ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${
 <div class="rk-stat"><span>Events</span><b>${new Set(v.sets.map(s => s.ev.id)).size}</b><em>${v.places.length ? 'best: ' + Math.min(...v.places.map(p => p.place)) + suffix(Math.min(...v.places.map(p => p.place))) : ''}</em></div></div>
 <div class="rk-list" style="margin-top:10px">${v.sets.slice(-8).reverse().map(s => `<div class="rk-li"><b style="color:${s.won ? 'var(--rk-green)' : 'var(--rk-red)'}">${s.won ? 'W' : 'L'} ${s.gs[0]}–${s.gs[1]}</b><div class="grow"><div class="t">vs ${esc(s.opp.name || s.opp.n1 + ' / ' + s.opp.n2)} <span class="rk-sm">(${num(s.opp.r)})</span></div><div class="d">${esc(s.ev.tName)} · ${day(s.ts * 1000)}</div></div></div>`).join('')}</div>`;
   }
+  // One line describing a rated result.
+  function resultLine(p) {
+    if (p.kind === 'ranked') return (p.m ? api.nameOf(p.m.me) + ' + ' + api.nameOf(p.m.partner) + ' · ' : '') + (p.won ? 'won by ' : 'lost by ') + Math.abs(p.diff || 0) + ' stock' + (Math.abs(p.diff || 0) === 1 ? '' : 's');
+    if (p.kind === 'set') return 'vs ' + (p.set.vs || 'opponent') + ' · ' + p.set.w + '–' + p.set.l + ' (Bo' + p.set.bo + ') · they were ' + Math.round(p.oppR);
+    if (p.kind === 'verified') return 'vs a ' + Math.round(p.oppR) + ' team · ' + (p.v.ga != null ? p.v.ga + '–' + p.v.gb : '');
+    return p.label;
+  }
   function suffix(n) { const j = n % 10, k = n % 100; return j === 1 && k !== 11 ? 'st' : j === 2 && k !== 12 ? 'nd' : j === 3 && k !== 13 ? 'rd' : 'th'; }
   function card(title, sub, body, extra) { return `<section class="rk-card"${extra || ''}><div class="rk-h"><span class="rk-plate"><span>${title}</span></span>${sub ? `<span class="rk-sub">${sub}</span>` : ''}</div>${body}</section>`; }
 
@@ -521,8 +546,27 @@ ${divLines}${seaLines}<path d="${band}" fill="rgba(78,162,255,.16)"/><path d="${
     const r = R();
     return `${card('Ranking history', 'every doubles game · uncertainty shaded', `<div class="rk-flt"><span class="rk-seg" data-noswipe>${['season', 'all'].map(k => `<button data-act="chart" data-v="${k}" class="${(r.chart || 'all') === k ? 'on' : ''}">${k === 'season' ? 'THIS SEASON' : 'ALL TIME'}</button>`).join('')}</span></div>${chart(m, r.chart || 'all')}`)}
 <div class="rk-two">${card('Placement matches', esc(n.sea.name), placementCard(m, n))}${card('Promotions & demotions', 'with a small buffer before a demotion', promoHistory(m))}</div>
-${card('Duo performance', 'from your logged games, photo-logged ones included', perfStats(m))}
+${card('Rival ladder', 'Elo for the people you play, from your ranked games and sets against them', ladderCard(m))}
+${card('Duo performance', 'every logged doubles game, Quick Play and photo-logged ones included', perfStats(m))}
 <div class="rk-two">${card('Character combinations', 'most played', combos(m, 10))}${card('Verified tournament results', 'start.gg', verifiedCard(m))}</div>`;
+  }
+
+  let linkFor = null, linkQ = '';
+  function ladderCard(m) {
+    const L = Object.entries(m.H.rivals).map(([k, v]) => ({k, ...v})).sort((a, b) => b.r - a.r);
+    const links = ST().rivalLinks || {};
+    const recent = m.H.pts.filter(p => p.kind === 'set').slice(-6).reverse();
+    if (!L.length) return '<div class="rk-empty">Tag a rival under PLAYING AGAINST for ranked games, or play a SET from the Session tab. Every rated game or set against them moves your rating and theirs.</div>';
+    const sugg = linkFor && U && linkQ.trim() ? U.teams.filter(t => (t.n1 + ' ' + t.n2 + ' ' + t.name).toLowerCase().includes(linkQ.trim().toLowerCase())).sort((a, b) => b.r - a.r).slice(0, 6) : [];
+    const board = U ? boardRows({...m}) : [];
+    return `<div class="rk-tblwrap" data-noswipe><table class="rk-table"><tr><th>RIVAL</th><th>RATING</th><th>GAMES · SETS</th><th>US vs THEM</th><th>ON LEADERBOARD</th><th>START.GG</th></tr>${L.map(x => {
+      const t = links[x.k] && U ? U.byKey[links[x.k]] : null;
+      return `<tr><td><b>${esc(x.name)}</b></td><td><b>${num(x.r)}</b><div class="rk-sm">${esc(C.divisionOf(x.r, m.divs).label)}</div></td><td>${x.g} · ${x.s}</td><td>${x.ourW}–${x.ourL}</td><td>${board.length ? '~' + (board.filter(y => y.t.r > x.r).length + 1) + ' of ' + board.length.toLocaleString() : '—'}</td><td>${t ? esc(t.n1 + ' & ' + t.n2) + ' <button class="rk-btn ghost" style="padding:4px 8px;font-size:10px" data-act="unlinkr" data-k="' + esc(x.k) + '"><span>UNLINK</span></button>' : `<button class="rk-btn ghost" style="padding:4px 8px;font-size:10px" data-act="linkr" data-k="${esc(x.k)}"><span>LINK</span></button>`}</td></tr>`;
+    }).join('')}</table></div>
+${linkFor ? `<div class="rk-card" style="background:#0f1226;margin-top:8px"><div class="rk-kicker" style="margin-bottom:6px">LINK ${esc(((m.H.rivals[linkFor] || {}).name || '').toUpperCase())} TO A START.GG DUO · THEIR TOURNAMENT RATING BECOMES THEIR STARTING RATING</div>
+<div class="rk-flt"><input type="search" class="rk-in" placeholder="Search players or team" data-in="lq" value="${esc(linkQ)}" style="flex:1 1 220px"><button class="rk-btn ghost" data-act="linkr" data-k=""><span>CANCEL</span></button></div>
+<div class="rk-list">${sugg.map(t => `<div class="rk-li" data-act="pickr" data-k="${esc(t.key)}" style="cursor:pointer">${emblem(C.divisionOf(t.r, m.divs), 26)}<div class="grow"><div class="t">${esc(t.n1)} & ${esc(t.n2)}</div><div class="d">${esc(t.name)} · ${num(t.r)}</div></div></div>`).join('') || (U ? '<div class="rk-sm">Type a gamer tag.</div>' : '<div class="rk-sm">Competitive data isn\u2019t loaded yet.</div>')}</div></div>` : ''}
+${recent.length ? `<div class="rk-kicker" style="margin:10px 0 6px">RECENT SETS</div><div class="rk-list">${recent.map(p => `<div class="rk-li"><b style="color:${p.won ? 'var(--rk-green)' : 'var(--rk-red)'}">${p.won ? 'W' : 'L'} ${p.set.w}–${p.set.l}</b><div class="grow"><div class="t">vs ${esc(p.set.vs || 'opponent')} · Bo${p.set.bo}</div><div class="d">${when(p.ts)}</div></div><b>${sign(p.delta)}</b></div>`).join('')}</div>` : ''}`;
   }
 
   // ---------- leaderboard ----------
@@ -551,7 +595,7 @@ ${card('Duo performance', 'from your logged games, photo-logged ones included', 
   function boardRow(x, m, cls) {
     const d = C.divisionOf(x.t.r, m.divs), mv = x.prev == null ? '<span class="rk-mv nw">NEW</span>' : x.prev > x.pos ? `<span class="rk-mv up">▲${x.prev - x.pos}</span>` : x.prev < x.pos ? `<span class="rk-mv dn">▼${x.pos - x.prev}</span>` : '<span class="rk-mv">—</span>';
     return `<tr class="rk-row ${cls || ''}" data-act="team" data-k="${esc(x.t.key)}"><td><span class="rk-pos">${x.pos}</span> ${mv}</td><td>${emblem(d, 30)}</td>
-<td style="white-space:normal;min-width:150px"><b>${esc(x.t.n1)} & ${esc(x.t.n2)}</b><div class="rk-sm">${esc(x.t.name || '')}</div></td>
+<td style="white-space:normal;min-width:150px"><b>${esc(x.t.n1)} & ${esc(x.t.n2)}</b>${x.rival ? ` <span class="rk-pill" style="padding:1px 7px;font-size:9.5px;background:rgba(228,32,45,.25);border-color:rgba(228,32,45,.6)">RIVAL · ${esc(x.rival.toUpperCase())}</span>` : ''}<div class="rk-sm">${esc(x.t.name || '')}</div></td>
 <td><b>${num(x.t.r)}</b><div class="rk-sm">${esc(d.label)}</div></td><td>${x.rec.w}</td><td>${x.rec.l}</td><td>${pct(x.rec.pct)}</td><td>${x.rec.n}</td>
 <td><span class="rk-form">${x.rec.form.map(w => `<i class="${w ? 'w' : ''}"></i>`).join('')}</span></td><td class="rk-hide-sm">${x.rec.eventCount}</td><td class="rk-hide-sm">${dayShort(x.rec.last * 1000)}</td></tr>`;
   }
@@ -559,34 +603,60 @@ ${card('Duo performance', 'from your logged games, photo-logged ones included', 
     if (!n.last) return '';
     if (m.ver && rows.some(x => x.t.key === m.ourKey)) return '';
     const r = n.last.r, pos = rows.filter(x => x.t.r > r).length + 1, d = C.divisionOf(r, m.divs);
-    const P = m.H.pts, w = P.filter(p => p.won).length;
-    return `<tr class="rk-us"><td><span class="rk-pos">~${pos}</span></td><td>${emblem(d, 30)}</td><td style="white-space:normal"><b>COOPER & NATHAN</b><div><span class="rk-pill est" style="padding:2px 7px;font-size:9.5px">ESTIMATED · QUICKPLAY</span></div></td>
-<td><b>${num(r)}</b><div class="rk-sm">${num(n.last.lo)}–${num(n.last.hi)}</div></td><td>${w}</td><td>${P.length - w}</td><td>${pct(w / P.length)}</td><td>${P.length} games</td>
+    const P = m.Rr, w = P.filter(p => p.won).length;
+    return `<tr class="rk-us"><td><span class="rk-pos">~${pos}</span></td><td>${emblem(d, 30)}</td><td style="white-space:normal"><b>COOPER & NATHAN</b><div><span class="rk-pill est" style="padding:2px 7px;font-size:9.5px">ESTIMATED · OUR RANKED RATING</span></div></td>
+<td><b>${num(r)}</b><div class="rk-sm">${num(n.last.lo)}–${num(n.last.hi)}</div></td><td>${w}</td><td>${P.length - w}</td><td>${pct(w / P.length)}</td><td>${P.length} rated</td>
 <td><span class="rk-form">${P.slice(-5).map(p => `<i class="${p.won ? 'w' : ''}"></i>`).join('')}</span></td><td class="rk-hide-sm">${m.ver ? new Set(m.ver.sets.map(s => s.ev.id)).size : 0}</td><td class="rk-hide-sm">${dayShort(P[P.length - 1].ts)}</td></tr>`;
+  }
+  // Rivals rated only from your games against them (not linked to a start.gg duo), placed on the board by rating.
+  function rivalBoard(m) {
+    const links = ST().rivalLinks || {};
+    return Object.entries(m.H.rivals).filter(([k, v]) => !(links[k] && U && U.byKey[links[k]]) && v.n > 0).map(([k, v]) => ({k, ...v}));
+  }
+  function rivalRow(x, m, pos) {
+    const d = C.divisionOf(x.r, m.divs), n = x.ourW + x.ourL;
+    return `<tr class="rk-rival"><td><span class="rk-pos">~${pos}</span></td><td>${emblem(d, 30)}</td><td style="white-space:normal"><b>${esc(x.name)}</b><div><span class="rk-pill" style="padding:2px 7px;font-size:9.5px;background:rgba(228,32,45,.22);border-color:rgba(228,32,45,.6)">RIVAL · RATED FROM GAMES vs YOU</span></div></td>
+<td><b>${num(x.r)}</b><div class="rk-sm">${esc(d.label)}</div></td><td>${x.ourL}</td><td>${x.ourW}</td><td>${n ? pct(x.ourL / n) : '—'}</td><td>${x.g} game${x.g === 1 ? '' : 's'} · ${x.s} set${x.s === 1 ? '' : 's'}</td><td>—</td><td class="rk-hide-sm">—</td><td class="rk-hide-sm">${dayShort(x.last)}</td></tr>`;
   }
   function viewBoard(m, n) {
     if (!U || !U.teams.length) return card('Global doubles leaderboard', '', `<div class="rk-empty">${net.state === 'setup' ? esc(net.msg) : 'No competitive data yet. Press REFRESH COMPETITIVE DATA once the data service is set up.'}</div>`);
     const rows = boardRows(m), shown = rows.slice(0, boardF.limit), pinned = R().pin !== false;
+    const links = ST().rivalLinks || {}, linkedName = {};
+    Object.entries(links).forEach(([k, key]) => { if (m.H.rivals[k]) linkedName[key] = m.H.rivals[k].name; });
+    rows.forEach(x => { x.rival = linkedName[x.t.key] || null; });
     const us = usRow(m, n, rows);
-    const usPos = n.last ? rows.filter(x => x.t.r > n.last.r).length : -1;
-    let body = '';
-    shown.forEach((x, i) => {
-      if (us && i === usPos) body += us;
+    // Extra rows (us, and rivals rated from our games) slotted in by rating.
+    const q = boardF.q.trim().toLowerCase();
+    const extras = [];
+    if (us && n.last) extras.push({r: n.last.r, html: us});
+    if (boardF.rivals !== false) rivalBoard(m).filter(x => !q || x.name.toLowerCase().includes(q)).forEach(x => extras.push({r: x.r, x}));
+    extras.sort((a, b) => b.r - a.r);
+    let body = '', ei = 0;
+    const flush = (above) => { while (ei < extras.length && (above == null || extras[ei].r > above)) { const e = extras[ei++]; body += e.html || rivalRow(e.x, m, rows.filter(y => y.t.r > e.r).length + 1); } };
+    shown.forEach((x) => {
+      flush(x.t.r);
       body += boardRow(x, m, (x.t.key === m.ourKey ? 'rk-usv ' : '') + (firstPaint || memo.animBoard ? 'anim' : ''));
     });
-    if (us && usPos >= shown.length && usPos <= rows.length && shown.length === rows.length) body += us;
+    if (shown.length === rows.length) flush(null);
+    else {
+      // Rivals rated below the rows shown so far still get listed, under a divider, with their position.
+      const rest = extras.slice(ei).filter(e => e.x);
+      if (rest.length) body += `<tr><td colspan="11" class="rk-sm" style="text-align:center;background:none">· · · further down · · ·</td></tr>` + rest.map(e => rivalRow(e.x, m, rows.filter(y => y.t.r > e.r).length + 1)).join('');
+    }
+    const usPos = n.last ? rows.filter(x => x.t.r > n.last.r).length : -1;
     const filters = `<div class="rk-flt">
 <input type="search" placeholder="Search players or team" value="${esc(boardF.q)}" data-in="q" style="flex:1 1 180px">
 <span class="rk-seg" data-noswipe>${[['all', 'ALL-TIME'], ['season', 'SEASON'], ['30', '30 D'], ['90', '90 D']].map(([k, l]) => `<button data-act="bf" data-f="win" data-v="${k}" class="${boardF.win === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <span class="rk-seg" data-noswipe>${[['all', 'WORLD'], ['na', 'N. AMERICA']].map(([k, l]) => `<button data-act="bf" data-f="region" data-v="${k}" class="${boardF.region === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <span class="rk-seg" data-noswipe>${[['all', 'ALL'], ['online', 'ONLINE'], ['offline', 'OFFLINE']].map(([k, l]) => `<button data-act="bf" data-f="type" data-v="${k}" class="${boardF.type === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <label class="rk-sm">MIN SETS <input type="number" min="1" max="99" value="${boardF.min == null ? m.st.minSets : boardF.min}" data-in="min" style="width:62px"></label>
-<button class="rk-btn ${pinned ? 'gold' : 'ghost'}" data-act="pin"><span>${pinned ? '📌 OUR TEAM PINNED' : '📌 PIN OUR TEAM'}</span></button></div>`;
+<button class="rk-btn ${pinned ? 'gold' : 'ghost'}" data-act="pin"><span>${pinned ? '📌 OUR TEAM PINNED' : '📌 PIN OUR TEAM'}</span></button>
+<button class="rk-btn ${boardF.rivals !== false ? 'gold' : 'ghost'}" data-act="bf" data-f="rivals" data-v="${boardF.rivals !== false ? 'off' : 'on'}"><span>${boardF.rivals !== false ? '⚔ RIVALS SHOWN' : '⚔ SHOW RIVALS'}</span></button></div>`;
     const head = '<tr><th>POS</th><th></th><th>DUO</th><th>RATING</th><th>W</th><th>L</th><th>WIN %</th><th>SETS</th><th>FORM</th><th class="rk-hide-sm">EVENTS</th><th class="rk-hide-sm">LAST</th></tr>';
     const sticky = pinned && us && (usPos >= shown.length || boardF.q) ? `<div style="position:sticky;bottom:${window.innerWidth <= 760 ? 96 : 8}px;z-index:4;margin-top:6px;background:#0d0f1c;border-radius:12px;box-shadow:0 -10px 24px -8px rgba(0,0,0,.7)"><table class="rk-table">${us}</table></div>` : '';
     memo.animBoard = false;
     return card('Global doubles leaderboard', `${rows.length.toLocaleString()} teams · rated from real tournament sets · tap a team for details`, `${filters}
-<div class="rk-sm" style="margin-bottom:6px">Ratings use every collected set; the filters change which teams are listed and their W–L. Gold dashed row = your estimated position from Quickplay, not a verified result.</div>
+<div class="rk-sm" style="margin-bottom:6px">Ratings use every collected set; the filters change which teams are listed and their W–L. Gold dashed row = where your ranked rating would place you; red dashed rows = your rivals, rated only from their games against you. Neither is a tournament result.</div>
 <div class="rk-tblwrap" data-noswipe><table class="rk-table">${head}${body || '<tr><td colspan="11" class="rk-empty">No teams match these filters.</td></tr>'}</table></div>
 ${rows.length > shown.length ? `<div style="text-align:center;margin-top:8px"><button class="rk-btn ghost" data-act="more"><span>SHOW MORE (${(rows.length - shown.length).toLocaleString()} LEFT)</span></button></div>` : ''}${sticky}
 ${openTeam ? teamDrawer(m) : ''}`);
@@ -608,7 +678,7 @@ ${openTeam ? teamDrawer(m) : ''}`);
 
   // ---------- compare ----------
   function ourCompareStats(m, n) {
-    const P = m.H.pts, w = P.filter(p => p.won).length, t = Date.now();
+    const P = m.G, w = P.filter(p => p.won).length, t = Date.now();
     const r30 = P.filter(p => p.ts >= t - 30 * 86400e3), blocks = [];
     for (let b = Math.max(0, P.length - 100); b + 10 <= P.length; b += 10) blocks.push(P.slice(b, b + 10).filter(p => p.won).length / 10);
     const snaps = Object.values(R().snaps || {}).sort((a, b) => a.wk - b.wk).slice(-5);
@@ -651,7 +721,7 @@ ${row('LAST 30 DAYS', a.recent, b.recent, x => pct(x), null, 1)}
 ${row('CONSISTENCY', a.cons, b.cons, x => x + '/100', 'hi', 100)}
 ${row('HIGHEST RANK', a.peak ? a.peak.index : null, b.peak ? b.peak.index : null, x => esc(m.divs[x].label), 'hi', m.divs.length - 1)}
 ${row('WEEKLY CHANGE', a.weekly, b.weekly, sign, 'hi')}</div>
-<div class="rk-sm" style="margin-bottom:12px">Our win % is from Quickplay games; theirs is from tournament sets. They are not the same thing, so win % and games are shown without a winner.</div>
+<div class="rk-sm" style="margin-bottom:12px">Our win % is from all logged doubles games; theirs is from tournament sets. They are not the same thing, so win % and games are shown without a winner.</div>
 <div class="rk-kicker" style="margin-bottom:6px">WHERE BOTH SIT AMONG ${num(m.bench ? m.bench.size : 0)} BENCHMARK TEAMS</div>${distChart(m, [[a.rating, '#ffd23c', 'Us (est.)'], [b.rating, '#4ea2ff', t.n1 + ' & ' + t.n2]])}
 <div class="rk-kicker" style="margin:14px 0 6px">INSIGHTS</div><div class="rk-list">${insights(m, n, a, b, t).map(s => `<div class="rk-li"><span>💡</span><div class="grow">${s}</div></div>`).join('')}</div>
 ${t.hist.length >= 2 ? `<div class="rk-kicker" style="margin:14px 0 6px">THEIR WEEKLY RATING</div>${miniLine(t.hist.map(h => h[1]), '#4ea2ff')}` : ''}`;
@@ -677,13 +747,13 @@ ${t.hist.length >= 2 ? `<div class="rk-kicker" style="margin:14px 0 6px">THEIR W
     const out = [], S = sorted(m.bench);
     if (m.bench && m.bench.pcts.length >= 20 && a.pct != null) {
       const p = C.percentileOf(m.bench.pcts, a.pct);
-      out.push(`Your Quickplay win % (${pct(a.pct)}) is higher than <b>${Math.min(99, Math.floor(p * 100))}%</b> of tracked competitive teams' set win %. Quickplay opponents are usually easier, so this isn't a like-for-like comparison.`);
+      out.push(`Your overall doubles win % (${pct(a.pct)}) is higher than <b>${Math.min(99, Math.floor(p * 100))}%</b> of tracked competitive teams' set win %. Quickplay opponents are usually easier, so this isn't a like-for-like comparison.`);
     }
     if (a.rating != null && b.rating != null) {
       const pr = C.winProb(a.rating, n.last.sig, b.rating, t.rd);
-      out.push(`On ratings alone, your estimated chance of winning a set against ${esc(t.n1)} & ${esc(t.n2)} is <b>${Math.round(pr * 100)}%</b>${n.last.vn < m.st.minVerified ? ' (low confidence: your rating is mostly from Quickplay)' : ''}.`);
+      out.push(`On ratings alone, your estimated chance of winning a set against ${esc(t.n1)} & ${esc(t.n2)} is <b>${Math.round(pr * 100)}%</b>${n.last.vn < m.st.minVerified ? ' (low confidence: few tournament sets so far)' : ''}.`);
     }
-    const P = m.H.pts;
+    const P = m.G;
     if (P.length >= 100) {
       const w1 = P.slice(-50).filter(p => p.won).length / 50, w0 = P.slice(-100, -50).filter(p => p.won).length / 50, d = Math.round((w1 - w0) * 100);
       if (d) out.push(`Your recent win % has ${d > 0 ? 'increased' : 'dropped'} by <b>${Math.abs(d)} points</b> (last 50 games vs the 50 before).`);
@@ -701,11 +771,11 @@ ${t.hist.length >= 2 ? `<div class="rk-kicker" style="margin:14px 0 6px">THEIR W
 
   // ---------- seasons ----------
   function seasonSummary(m, s) {
-    const P = m.H.pts.filter(p => p.season === s.id);
-    if (!P.length) return null;
-    const idx = P.map(p => m.track[p.i]).filter(x => x != null);
+    const A = m.H.pts.filter(p => p.season === s.id), P = A.filter(p => p.won != null);
+    if (!A.length) return null;
+    const idx = A.map(p => m.track[p.i]).filter(x => x != null);
     const first = idx.length ? m.divs[idx[0]] : null, cur = idx.length ? m.divs[idx[idx.length - 1]] : null, peak = idx.length ? m.divs[Math.max(...idx)] : null;
-    const w = P.filter(p => p.won).length, startR = s.startR, endR = P[P.length - 1].r;
+    const w = P.filter(p => p.won).length, startR = s.startR, endR = A[A.length - 1].r;
     const achs = Object.entries(R().ach || {}).filter(([, ts]) => ts >= s.start && ts < s.end).map(([id]) => (C.ACH.find(a => a[0] === id) || [])[1]).filter(Boolean);
     const snap = Object.values(R().snaps || {}).filter(x => x.wk >= s.start && x.wk < s.end).sort((a, b) => a.wk - b.wk).pop();
     return {P, first, cur, peak, w, l: P.length - w, gain: endR - startR, startR, endR, achs, finalPct: snap ? snap.pct : null, ended: Date.now() >= s.end};
@@ -722,7 +792,7 @@ ${t.hist.length >= 2 ? `<div class="rk-kicker" style="margin:14px 0 6px">THEIR W
 <div class="rk-grid" style="margin-top:10px"><div class="rk-stat"><span>Starting rank</span><b style="font-size:16px">${x.first ? esc(x.first.label) : '—'}</b><em>after placements · from ${num(x.startR)}</em></div>
 <div class="rk-stat"><span>${x.ended ? 'Final rank' : 'Current rank'}</span><b style="font-size:16px">${x.cur ? esc(x.cur.label) : '—'}</b><em>${num(x.endR)}</em></div>
 <div class="rk-stat"><span>Peak rank</span><b style="font-size:16px">${x.peak ? esc(x.peak.label) : '—'}</b><em></em></div>
-<div class="rk-stat"><span>Record</span><b>${x.w}–${x.l}</b><em>${pct(x.w / x.P.length)}</em></div>
+<div class="rk-stat"><span>Record</span><b>${x.w}–${x.l}</b><em>${x.P.length ? pct(x.w / x.P.length) : '—'} · rated</em></div>
 <div class="rk-stat"><span>Rating change</span><b style="color:${x.gain >= 0 ? 'var(--rk-green)' : 'var(--rk-red)'}">${sign(x.gain)}</b><em></em></div>
 <div class="rk-stat"><span>${x.ended ? 'Final placement' : 'Percentile'}</span><b style="font-size:16px">${x.finalPct != null ? topLabel(x.finalPct) : '—'}</b><em>${x.finalPct != null ? 'estimated' : 'no snapshot'}</em></div></div>
 ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.achs.map(esc).join(' · ')}</div>` : ''}
@@ -733,16 +803,17 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
   function weeksIn(m, s) {
     const set = new Set();
     m.H.pts.forEach(p => { if (p.season === s.id) set.add(C.weekStart(p.ts)); });
+    m.G.forEach(g => { if (g.ts >= s.start && g.ts < s.end) set.add(C.weekStart(g.ts)); });
     return Array.from(set).sort((a, b) => b - a);
   }
 
   // ---------- weekly recaps ----------
   function recapData(m, wk) {
-    const P = m.H.pts, end = wk + 7 * 86400e3, W = P.filter(p => p.ts >= wk && p.ts < end);
-    const before = P.filter(p => p.ts < wk), startR = before.length ? before[before.length - 1].r : (W[0] ? m.H.anchor : null);
-    const endR = W.length ? W[W.length - 1].r : startR;
+    const P = m.H.pts, end = wk + 7 * 86400e3, W = m.G.filter(p => p.ts >= wk && p.ts < end), RW = P.filter(p => p.ts >= wk && p.ts < end);
+    const before = P.filter(p => p.ts < wk), startR = before.length ? before[before.length - 1].r : (RW[0] ? m.H.anchor : null);
+    const endR = RW.length ? RW[RW.length - 1].r : startR;
     const dIdx = (i) => i == null ? null : m.divs[i];
-    const prevDiv = before.length ? dIdx(m.track[before[before.length - 1].i]) : null, curDiv = W.length ? dIdx(m.track[W[W.length - 1].i]) : prevDiv;
+    const prevDiv = before.length ? dIdx(m.track[before[before.length - 1].i]) : null, curDiv = RW.length ? dIdx(m.track[RW[RW.length - 1].i]) : prevDiv;
     const w = W.filter(p => p.won).length;
     const c = {};
     W.forEach(p => { const k = p.m.me + '|' + p.m.partner; const x = c[k] || (c[k] = {me: p.m.me, pa: p.m.partner, w: 0, n: 0}); x.n++; if (p.won) x.w++; });
@@ -752,13 +823,13 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
     const pEnd = sNow ? sNow.pct : endR != null ? percentile(endR, m) : null, pStart = sPrev ? sPrev.pct : startR != null ? percentile(startR, m) : null;
     const cmp = m.bench && m.bench.pcts.length >= 20 && W.length ? C.percentileOf(m.bench.pcts, w / W.length) : null;
     const nd = endR != null ? C.divisionOf(endR, m.divs) : null;
-    return {wk, end, W, w, l: W.length - w, startR, endR, prevDiv, curDiv, best, streak, pEnd, pStart, cmp, nd, fromSnap: !!sNow};
+    return {wk, end, W, RW, w, l: W.length - w, startR, endR, prevDiv, curDiv, best, streak, pEnd, pStart, cmp, nd, fromSnap: !!sNow};
   }
   function viewRecaps(m) {
-    const P = m.H.pts;
+    const P = m.G;
     if (!P.length) return card('Weekly recaps', '', '<div class="rk-empty">Recaps appear after your first week of doubles.</div>');
     const weeks = Array.from(new Set(P.map(p => C.weekStart(p.ts)))).sort((a, b) => b - a);
-    return card('Weekly ranked recaps', 'a new one every Monday at 6:00 AM ET', `<div class="rk-list">${weeks.map(wk => { const d = recapData(m, wk); const cur = wk === C.weekStart(Date.now()); return `<div class="rk-li" data-act="recap" data-v="${wk}" style="cursor:pointer">${emblem(d.curDiv, 34, {unknown: !d.curDiv})}<div class="grow"><div class="t">Week of ${day(wk)}${cur ? ' · IN PROGRESS' : ''}</div><div class="d">${d.W.length} games · ${d.w}–${d.l} · ${sign(d.endR - d.startR)} rating</div></div><span class="rk-btn ghost" style="padding:6px 10px;font-size:10.5px"><span>VIEW ▸</span></span></div>`; }).join('')}</div>`);
+    return card('Weekly ranked recaps', 'a new one every Monday at 6:00 AM ET', `<div class="rk-list">${weeks.map(wk => { const d = recapData(m, wk); const cur = wk === C.weekStart(Date.now()); return `<div class="rk-li" data-act="recap" data-v="${wk}" style="cursor:pointer">${emblem(d.curDiv, 34, {unknown: !d.curDiv})}<div class="grow"><div class="t">Week of ${day(wk)}${cur ? ' · IN PROGRESS' : ''}</div><div class="d">${d.W.length} games · ${d.w}–${d.l} · ${d.RW.length ? sign(d.endR - d.startR) + ' rating' : 'no rated games'}</div></div><span class="rk-btn ghost" style="padding:6px 10px;font-size:10.5px"><span>VIEW ▸</span></span></div>`; }).join('')}</div>`);
   }
   function openRecap(wk) {
     const m = model(), d = recapData(m, wk);
@@ -802,7 +873,7 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
 
   // ---------- achievements ----------
   function evalAchievements(m, n) {
-    const P = m.H.pts, got = {}, divAt = (ti) => { for (let i = 0; i < P.length; i++) { const d = m.track[i]; if (d != null && m.divs[d].ti >= ti) return P[i].ts; } return null; };
+    const A = m.H.pts, P = m.Rr, got = {}, divAt = (ti) => { for (let i = 0; i < A.length; i++) { const d = m.track[i]; if (d != null && m.divs[d].ti >= ti) return A[i].ts; } return null; };
     // First Rank: the first season with 10 results.
     const bySeason = {}; for (const p of P) { bySeason[p.season] = (bySeason[p.season] || 0) + 1; if (bySeason[p.season] === 10) { got.first = p.ts; break; } }
     const g = divAt(2), d = divAt(4), r = divAt(5);
@@ -841,11 +912,12 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
 <p class="rk-p">This is a simulated ranked mode. It is <b>not an official Nintendo ranking</b>. It uses two separate ratings.</p>
 <h3>1. Verified Competitive Rating (real tournaments)</h3>
 <p class="rk-p">Every completed doubles set from collected start.gg events is rated with <b>Glicko-2</b>, one rating period per week. A new duo starts at <b>1,000 ± 350</b>. Each set counts once (sets, never single games). The expected result depends on both teams' ratings and their uncertainty, so beating a stronger team gains more than beating a weaker one, and losing to a weaker team costs more. Uncertainty shrinks as a team plays more sets and grows again while it's inactive. Duos are identified by their two start.gg <b>player IDs</b>, so a renamed team stays the same duo and a different partner is always a different duo. Disqualifications are ignored.</p>
-<h3>2. Estimated Doubles Rating (your Quickplay games)</h3>
-<p class="rk-p">Your logged doubles games (including photo-logged ones) don't have rated opponents, so they're compared with a baseline instead. The baseline is the benchmark median (<b>${m.bench && m.bench.median != null ? num(m.bench.median) : 'n/a'}</b>) minus a Quickplay offset of <b>${st.qpOffset}</b>, because the average Quickplay team is weaker than the average bracket team. Your win share blends recent form (last 50 games, 45%), the season (35%) and lifetime (20%), each pulled toward 50% for small samples. That share becomes a rating gap of 400·log10(p/(1−p)), multiplied by <b>${st.dampen}</b> so a 70% Quickplay win rate counts for much less than 70% in brackets. Stock differential nudges it by up to ±35. Each season starts from the previous season's rating, softened 40% toward the baseline, and new games move it from there.</p>
-<p class="rk-p">When you have verified sets, they're blended in: weight = sets ÷ (sets + 15). With ${st.minVerified}+ verified sets and a narrow range, your rank shows as one division; otherwise it shows as a range (e.g. Platinum II – Diamond I).</p>
+<h3>2. Your ranked rating (Elo)</h3>
+<p class="rk-p">The Session tab has three modes. <b>QUICK PLAY</b> games are tracked in every stat but never change your rank. <b>RANKED</b> games are rated like Elo: each one counts as a game against an average Quick Play team rated at the baseline (<b>${num(m.H.anchor)}</b>), so the more you win the less each win is worth. Points per game = K × margin × (result − expected), with K = ${m.H.K} (twice that for your 10 placement results each season) and the margin multiplier from World Football Elo's goal-difference rule: win or lose by 1 stock ×1, by 2 ×1.5, by 3 or more ×(11 + stocks)/8 (a six-stock is ×2.1). <b>SET</b> games are best-of sets against a named opponent: when the set ends it's rated against that opponent's own ladder rating (×1.5, ×1.25 for a sweep), and their rating moves the other way. Ranked games tagged to a rival (PLAYING AGAINST, or named when the app asks) are rated against that rival's rating the same way, with the stock-margin multiplier, and theirs moves the other way. A new rival starts at your rating, or at their start.gg duo's rating if you link them, and swings double for their first 10 results against you. So if a rival has beaten you a lot, their rating has climbed and beating them next time pays more. Rivals rated this way appear on the leaderboard as red dashed rows; they're estimates from your games only, not tournament results. <b>Tournament sets</b> from start.gg are rated against the opposing duo's current Glicko-2 rating (×1.5, ×1.25 for a sweep), and each event adds a finish bonus of 10·log2(expected place ÷ actual place), capped at ±15, where the expected place comes from how many teams in the field are rated above you. Everything is replayed from your match log, so editing or deleting a game recalculates it.</p>
+<p class="rk-p" style="opacity:.75">How the baseline is set: Quick Play opponents are anonymous, so every ranked game is rated against one baseline team: the benchmark median (<b>${m.bench && m.bench.median != null ? num(m.bench.median) : 'n/a'}</b>) minus a Quick Play offset of <b>${st.qpOffset}</b>, because the average Quick Play team is weaker than the average bracket team (1,000 until there's a benchmark). Winning 70% of ranked games settles you about 150 points above the baseline. Each season starts from the last season's rating moved 40% back toward the baseline.</p>
+<p class="rk-p">With ${st.minVerified}+ tournament sets and a narrow range, your rank shows as one division; otherwise it shows as a range (e.g. Platinum II – Diamond I).</p>
 <h3>Confidence</h3>
-<p class="rk-p">The range is ± an uncertainty that starts large, shrinks with games played (each verified set counts like ten Quickplay games), and grows when results swing between blocks of 10 games. Without ${st.minVerified} verified sets it never drops below ±90. <b>Low</b>: ±150 or more. <b>Medium</b>: under ±150. <b>High</b>: under ±90 with enough verified sets.</p>
+<p class="rk-p">The range is ± an uncertainty that starts large, shrinks with rated results (a set counts like 3 ranked games, a tournament set like 10), and grows when results swing between blocks of 10. Without ${st.minVerified} verified sets it never drops below ±90. <b>Low</b>: ±150 or more. <b>Medium</b>: under ±150. <b>High</b>: under ±90 with enough verified sets.</p>
 <h3>Percentile</h3>
 <p class="rk-p">Your percentile is the share of <b>${num(m.bench ? m.bench.size : 0)} benchmark teams</b> (teams with at least ${st.minSets} collected sets) rated below your estimated rating. The range uses the low and high ends of your rating range. Percentile achievements only use your verified rating.</p>
 <h3>Divisions</h3>
@@ -869,6 +941,9 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
 <div><div class="rk-kicker" style="margin-bottom:6px">RANK THRESHOLDS</div><span class="rk-seg" data-noswipe>${r('thresholdMode', 'provisional', 'PROVISIONAL')}${r('thresholdMode', 'calibrated', 'CALIBRATED TO DATA')}${r('thresholdMode', 'custom', 'CUSTOM')}</span>
 ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${custom}</div><div class="rk-sm" style="margin-top:4px">Floors must go up from tier to tier. Each tier splits into three equal divisions (Grandmaster and Elite don't).</div>` : ''}
 <div class="rk-sm" style="margin-top:6px">Current floors: ${m.floors.map((f, i) => esc(C.TIERS[i].name) + ' ' + num(f)).join(' · ')}</div></div>
+<div><div class="rk-kicker" style="margin-bottom:6px">RATING SWING PER GAME</div><span class="rk-seg" data-noswipe>${r('swing', 'low', 'LOW (K 16)')}${r('swing', 'normal', 'NORMAL (K 24)')}${r('swing', 'high', 'HIGH (K 32)')}</span><div class="rk-sm" style="margin-top:4px">Placements swing twice as much; sets and tournament sets 1.5×. A bigger stock margin multiplies it further.</div></div>
+<div><div class="rk-kicker" style="margin-bottom:6px">GAMES LOGGED BEFORE THE RANKED / QUICK PLAY SWITCH</div><span class="rk-seg" data-noswipe>${r('legacyRanked', true, 'COUNT AS RANKED')}${r('legacyRanked', false, 'COUNT AS QUICK PLAY')}</span></div>
+<div><div class="rk-kicker" style="margin-bottom:6px">DEFAULT SET LENGTH</div><span class="rk-seg" data-noswipe>${[3, 5, 7].map(x => r('setBo', x, 'BEST OF ' + x)).join('')}</span></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">SEASON LENGTH</div><span class="rk-seg" data-noswipe>${[1, 2, 3, 4, 6].map(x => r('seasonMonths', x, x + ' MO')).join('')}</span></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">MINIMUM VERIFIED SETS FOR A RELIABLE RATING</div><span class="rk-seg" data-noswipe>${[5, 10, 15, 25].map(x => r('minVerified', x, String(x))).join('')}</span></div>
 <div><div class="rk-kicker" style="margin-bottom:6px">MINIMUM SETS FOR A BENCHMARK TEAM</div><span class="rk-seg" data-noswipe>${[3, 5, 8, 12].map(x => r('minSets', x, String(x))).join('')}</span></div>
@@ -924,15 +999,21 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     }, 140);
   }
   function placementExplain(m, n) {
-    const L = placementList(m, n), w = L.filter(x => x.won).length, v = L.filter(x => x.v).length;
-    return `You went <b>${w}–${L.length - w}</b> in placements${v ? ` (${v} verified ${v === 1 ? 'set' : 'sets'})` : ''}. Your rating of <b>${num(n.last.r)}</b> combines this season's results, your recent and lifetime doubles win rates against a Quickplay baseline of ${num(m.H.anchor)}, stock differential${m.ver ? ' and your verified tournament rating' : ''}. ${n.pct != null ? `That's an estimated <b>${topLabel(n.pct)}</b> among ${num(m.bench.size)} tracked competitive teams.` : ''} See HOW IT WORKS for the details.`;
+    const L = placementList(m, n), w = L.filter(x => x.won).length, v = L.filter(x => x.v).length, st = L.filter(x => x.s).length;
+    return `You went <b>${w}–${L.length - w}</b> in placements${st || v ? ` (${[st ? st + ' set' + (st === 1 ? '' : 's') : '', v ? v + ' tournament set' + (v === 1 ? '' : 's') : ''].filter(Boolean).join(', ')})` : ''}. Placement results swing twice as hard as normal ones. Ranked games are rated like Elo against an average Quick Play team (${num(m.H.anchor)}), with bigger stock wins worth more; sets are rated against your opponent's own rating, and tournament sets against the real team's rating. That puts you at <b>${num(n.last.r)}</b>. ${n.pct != null ? `That's an estimated <b>${topLabel(n.pct)}</b> among ${num(m.bench.size)} tracked competitive teams.` : ''} See HOW IT WORKS for the details.`;
   }
 
   // Small card after a doubles game: placement pips, or the rating change with promotion / demotion.
   function afterGame(match) {
-    const m = model(), n = now(m), P = m.H.pts, i = P.findIndex(p => p.id === match.id);
-    if (i < 0) return;
-    const p = P[i], prev = P[i - 1] || null, delta = prev && prev.season === p.season ? p.r - prev.r : null;
+    const m = model(), n = now(m), P = m.H.pts, i = P.findIndex(p => p.id === match.id && p.kind !== 'bonus');
+    if (i < 0) {
+      if (match.mode !== 'doubles') return;
+      const S = match.rq === 'set' && m.H.openSets.find(x => x.id === match.set);
+      if (S) { const need = Math.floor(S.bo / 2) + 1; SND.pip(match.result === 'W'); return toastCard(`<div style="flex:1"><div class="rk-kicker">SET vs ${esc(String(S.vs || 'OPPONENT').toUpperCase())} · BEST OF ${S.bo}</div><div class="rk-big" style="font-size:28px">${S.w}–${S.l}</div><div class="rk-sm">First to ${need} · rated when the set ends</div></div>`); }
+      if (C.queueOf(match, m.st) === 'quick') return toastCard(`<div style="flex:1"><div class="rk-kicker">QUICK PLAY</div><div class="rk-big" style="font-size:20px">Rank unchanged</div><div class="rk-sm">Switch to RANKED on the Session tab to play for points.</div></div>`);
+      return;
+    }
+    const p = P[i], delta = p.delta;
     const dNew = m.track[i], dOld = i > 0 && P[i - 1].season === p.season ? m.track[i - 1] : null;
     const L = placementList(m, n), isPlacement = p.season === n.sea.id && L.some(x => x.p && x.p.id === p.id);
     if (isPlacement && L.length < 10) {
@@ -942,7 +1023,9 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     if (isPlacement && L.length === 10 && !(R().revealed || {})[n.sea.id]) return setTimeout(reveal, 200);
     if (dNew != null && dOld != null && dNew !== dOld) return promo(m.divs[dOld], m.divs[dNew], dNew > dOld);
     const d = dNew != null ? m.divs[dNew] : C.divisionOf(p.r, m.divs);
-    toastCard(`${emblem(d, 54)}<div style="flex:1;min-width:0"><div class="rk-kicker">${esc(d.label.toUpperCase())} · ${p.won ? 'WIN' : 'LOSS'}</div>
+    const head = p.kind === 'set' ? (p.won ? 'SET WON ' : 'SET LOST ') + p.set.w + '–' + p.set.l + ' vs ' + String(p.set.vs || 'opponent').toUpperCase() : (p.won ? 'WIN' : 'LOSS') + (p.diff ? ' BY ' + Math.abs(p.diff) : '');
+    if (p.kind === 'set') (p.won ? SND.up : SND.down)();
+    toastCard(`${emblem(d, 54)}<div style="flex:1;min-width:0"><div class="rk-kicker">${esc(d.label.toUpperCase())} · ${esc(head)}</div>
 <div style="display:flex;align-items:baseline;gap:8px"><span class="rk-big rk-count" style="color:${delta == null ? '#fff' : delta >= 0 ? 'var(--rk-green)' : 'var(--rk-red)'}">${delta == null ? num(p.r) : sign(delta)}</span><span class="rk-sm">rating ${num(p.r)}</span></div>
 <div style="margin-top:6px">${progress(d, Math.max(d.min, Math.min(p.r, d.max == null ? p.r : d.max - 0.01)))}</div></div>`);
   }
@@ -985,7 +1068,7 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     const slot = C.lastUpdateSlot(Date.now()), seen = R().recapSeen || 0;
     if (seen >= slot) return;
     const lastWk = C.weekStart(slot) - 7 * 86400e3;
-    const had = m.H.pts.some(p => p.ts >= lastWk && p.ts < lastWk + 7 * 86400e3);
+    const had = m.G.some(p => p.ts >= lastWk && p.ts < lastWk + 7 * 86400e3);
     save({recapSeen: slot});
     if (had && seen) setTimeout(() => { if (!overlay) openRecap(lastWk); }, 2500);
   }
@@ -1014,7 +1097,7 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     if (a === 'view') { view = v; firstPaint = true; paint(); try { const nav = root.querySelector('.rk-tabs'); if (nav) nav.scrollIntoView({block: 'start', behavior: 'smooth'}); } catch (er) {} return; }
     if (a === 'refresh') return refreshNow(true);
     if (a === 'chart') { save({chart: v}); firstPaint = true; return; }
-    if (a === 'bf') { boardF[b.dataset.f] = v; boardF.limit = 50; memo.animBoard = true; firstPaint = true; return paint(); }
+    if (a === 'bf') { boardF[b.dataset.f] = b.dataset.f === 'rivals' ? v === 'on' : v; boardF.limit = 50; memo.animBoard = true; firstPaint = true; return paint(); }
     if (a === 'more') { boardF.limit += 50; return paint(); }
     if (a === 'pin') { save({pin: R().pin === false}); return; }
     if (a === 'team') { openTeam = k || null; paint(); if (k) setTimeout(() => { const d = root.querySelector('.rk-team-drawer'); if (d) d.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }, 30); return; }
@@ -1026,6 +1109,9 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     if (a === 'set') { const cur = ST()[k]; let val = v; if (typeof cur === 'number') val = Number(v); if (typeof cur === 'boolean') val = v === 'true'; if (k === 'thresholdMode' && v === 'custom' && !R().settings?.custom) setSettings({custom: model().floors.slice()}); setSettings({[k]: val}); return; }
     if (a === 'findp') return findPlayer(k);
     if (a === 'clearp') { setSettings({[k]: '', [k + 'Tag']: ''}); return; }
+    if (a === 'linkr') { linkFor = k || null; linkQ = ''; return paint(); }
+    if (a === 'pickr') { setSettings({rivalLinks: {...(ST().rivalLinks || {}), [linkFor]: k}}); linkFor = null; return; }
+    if (a === 'unlinkr') { const l = {...(ST().rivalLinks || {})}; delete l[k]; setSettings({rivalLinks: l}); return; }
     if (a === 'replay') { const rv = {...(R().revealed || {})}; delete rv[now(model()).sea.id]; save({revealed: rv}); return; }
   }
   function onInput(e) {
@@ -1033,6 +1119,7 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     if (!k) return;
     if (k === 'q') { boardF.q = el.value; boardF.limit = 50; clearTimeout(onInput.t); onInput.t = setTimeout(paint, 180); }
     else if (k === 'cq') { cmpQ = el.value; clearTimeout(onInput.t); onInput.t = setTimeout(paint, 180); }
+    else if (k === 'lq') { linkQ = el.value; clearTimeout(onInput.t); onInput.t = setTimeout(paint, 180); }
   }
   function onChange(e) {
     const el = e.target, k = el.dataset && el.dataset.in;
@@ -1069,6 +1156,70 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
     } catch (er) { linkMsg = er.message; paint(); }
   }
 
+  // ---------- Session tab: RANKED / QUICK PLAY / SET switch ----------
+  let modeEl = null, setDraft = null;
+  function setScore(a) {
+    const G = ((api && api.matches) || []).filter(x => x.set === a.id), w = G.filter(x => x.result === 'W').length;
+    return {w, l: G.length - w, n: G.length, need: Math.floor((a.bo || 3) / 2) + 1};
+  }
+  function paintMode() {
+    if (!modeEl || !modeEl.isConnected || !api) return;
+    injectCss();
+    const r = R(), q = r.queue || 'ranked', a = r.activeSet, st = ST();
+    if (api.mode && api.mode !== 'doubles') { modeEl.innerHTML = `<div class="rk-modebar"><span class="info">Ranked mode is for 2v2. 1v1 games are tracked as usual.</span></div>`; return; }
+    const m = model(), n = now(m);
+    const seg = `<span class="rk-seg" data-noswipe>${[['ranked', 'RANKED', 'r'], ['quick', 'QUICK PLAY', 'q'], ['set', 'SET', 's']].map(([k, l, c]) => `<button data-mact="q" data-v="${k}" class="${c} ${q === k ? 'on' : ''}"><span>${l}</span></button>`).join('')}</span>`;
+    let info = '';
+    if (q === 'set' && a && a.id) {
+      const sc = setScore(a);
+      info = `<span class="info">SET vs <b>${esc(a.vs || 'opponent')}</b> · best of ${a.bo} · first to ${sc.need}</span><span class="score">${sc.w}–${sc.l}</span><button class="go ghost" data-mact="endset">END SET</button>`;
+    } else if (q === 'set') {
+      const d = setDraft || (setDraft = {vs: '', bo: st.setBo || 3});
+      const names = [];
+      (api.players || []).concat(Object.values(m.H.rivals).map(x => x.name)).forEach(x => { if (x && !names.some(y => C.nameKey(y) === C.nameKey(x))) names.push(x); });
+      info = `<span class="info">Who are you playing?</span>${names.slice(0, 10).map(x => `<button class="chip ${C.nameKey(d.vs) === C.nameKey(x) ? 'on' : ''}" data-mact="pick" data-v="${esc(x)}">${esc(x)}</button>`).join('')}
+<input data-min="vs" placeholder="Opponent name" maxlength="24" value="${esc(d.vs)}"><span class="rk-seg" data-noswipe>${[3, 5, 7].map(b => `<button data-mact="bo" data-v="${b}" class="s ${d.bo === b ? 'on' : ''}"><span>BO${b}</span></button>`).join('')}</span><button class="go" data-mact="start">START SET</button>`;
+    } else if (q === 'ranked') {
+      info = `<span class="info"><b>Counts toward your rank.</b> ${n.last && !n.placing ? esc(n.div.label) + ' · ' + num(n.last.r) : 'Placements ' + n.placed + '/10'} · bigger stock wins earn more</span>`;
+    } else info = `<span class="info"><b>Just for fun.</b> Tracked in your stats, rank doesn't change.</span>`;
+    modeEl.innerHTML = `<div class="rk-modebar">${seg}${info}</div>`;
+  }
+  function onModeClick(e) {
+    const b = e.target.closest('[data-mact]');
+    if (!b) return;
+    const a = b.dataset.mact, v = b.dataset.v, r = R();
+    if (a === 'q') {
+      if (r.queue === 'set' && r.activeSet && v !== 'set') { const sc = setScore(r.activeSet); if (sc.n && !confirm('End the set against ' + r.activeSet.vs + ' now? An unfinished set isn\u2019t rated.')) return; }
+      save({queue: v, activeSet: v === 'set' ? r.activeSet || null : null}); setDraft = null; return;
+    }
+    if (a === 'pick') { setDraft = {...(setDraft || {bo: ST().setBo || 3}), vs: v}; return paintMode(); }
+    if (a === 'bo') { setDraft = {...(setDraft || {vs: ''}), bo: Number(v)}; return paintMode(); }
+    if (a === 'start') {
+      const inp = modeEl.querySelector('[data-min="vs"]'), raw = String((inp && inp.value) || (setDraft && setDraft.vs) || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+      if (!raw) { api.toast('TYPE OR PICK AN OPPONENT'); return; }
+      const m = model(), known = (api.players || []).concat(Object.values(m.H.rivals).map(x => x.name)).find(x => C.nameKey(x) === C.nameKey(raw));
+      const vs = known || raw, bo = (setDraft && setDraft.bo) || ST().setBo || 3;
+      save({queue: 'set', activeSet: {id: 's' + Date.now(), vs, bo, prev: r.queue === 'quick' ? 'quick' : 'ranked'}});
+      setDraft = null;
+      api.toast('SET vs ' + vs.toUpperCase() + ' · BEST OF ' + bo);
+      return;
+    }
+    if (a === 'endset') {
+      const sc = r.activeSet ? setScore(r.activeSet) : {n: 0};
+      if (sc.n && !confirm('End this set now? An unfinished set isn\u2019t rated.')) return;
+      save({queue: (r.activeSet && r.activeSet.prev) || 'ranked', activeSet: null});
+      api.toast(sc.n ? 'SET ENDED · NOT RATED' : 'SET CANCELLED');
+    }
+  }
+  function onModeInput(e) { if (e.target.dataset.min === 'vs') setDraft = {...(setDraft || {bo: ST().setBo || 3}), vs: e.target.value}; }
+  // A set that just reached its winning game closes itself and the switch goes back to the previous mode.
+  function closeFinishedSet() {
+    const r = R(), a = r.activeSet;
+    if (!a || !a.id) return;
+    const sc = setScore(a);
+    if (sc.w >= sc.need || sc.l >= sc.need) save({queue: a.prev || 'ranked', activeSet: null});
+  }
+
   // ---------- public interface ----------
   const SmashRanked = {
     init(a) {
@@ -1083,7 +1234,7 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
       const prev = api;
       api = a;
       const changed = !prev || prev.matches !== a.matches || prev.ranked !== a.ranked;
-      if (!changed) return;
+      if (!changed) { if (prev && (prev.mode !== a.mode || prev.players !== a.players)) paintMode(); return; }
       // A freshly logged doubles game: show the ranked update after the results screen.
       const id = latestDoublesId(a.matches);
       if (id && id !== seenMatch) {
@@ -1092,8 +1243,16 @@ ${st.thresholdMode === 'custom' ? `<div style="display:flex;gap:8px;flex-wrap:wr
         if (mt && Date.now() - mt.ts < 120000 && ST().afterGame) setTimeout(() => afterGame(mt), 4300);
         if (prev) setTimeout(() => { const m = model(); checkAchievements(m, now(m)); saveSnapshots(m); }, 4600);
       } else if (prev && prev.matches !== a.matches) seenMatch = id;
-      paint();
+      if (!prev || prev.matches !== a.matches) closeFinishedSet();
+      paint(); paintMode();
     },
+    mountMode(el) {
+      modeEl = el;
+      el.addEventListener('click', onModeClick);
+      el.addEventListener('input', onModeInput);
+      paintMode();
+    },
+    refreshMode() { paintMode(); },
     mount(el) {
       root = el; firstPaint = true;
       el.addEventListener('click', onClick);
