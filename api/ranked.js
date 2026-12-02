@@ -95,7 +95,7 @@ async function gql(query, variables) {
   const e = new Error('start.gg rate limit'); e.rateLimited = true; throw e;
 }
 
-const Q_TOURNAMENTS = `query($p:Int,$f:TournamentPageFilter,$s:String){ tournaments(query:{page:$p,perPage:40,sortBy:$s,filter:$f}){ pageInfo{totalPages}
+const Q_TOURNAMENTS = `query($p:Int,$f:TournamentPageFilter,$s:String){ tournaments(query:{page:$p,perPage:20,sortBy:$s,filter:$f}){ pageInfo{totalPages}
   nodes{ id name slug startAt endAt isOnline countryCode timezone registrationClosesAt isRegistrationOpen url(relative:false)
     events(filter:{videogameId:[${SSBU}]}){ id name slug type numEntrants state isOnline startAt entryFee teamRosterSize{minPlayers maxPlayers} } } } }`;
 const Q_SETS = `query($id:ID,$p:Int){ event(id:$id){ id sets(page:$p,perPage:30,sortType:STANDARD,filters:{state:[3]}){ pageInfo{totalPages}
