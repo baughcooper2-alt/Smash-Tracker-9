@@ -276,7 +276,7 @@
   // ---------- our duo: Quickplay games -> Estimated Doubles Rating ----------
   const DEFAULTS = {
     thresholdMode: 'provisional', custom: PROVISIONAL.slice(), seasonMonths: 3, minVerified: 10, minSets: 5,
-    seasonMode: 'alltime', refresh: 'weekly', qpOffset: 100, swing: 'normal', legacyRanked: true, setBo: 3, afterGame: true, sounds: true, p1: '', p2: '', p1Tag: '', p2Tag: ''
+    seasonMode: 'alltime', rankFrom: 'tournament', refresh: 'weekly', qpOffset: 100, swing: 'normal', legacyRanked: true, setBo: 3, afterGame: true, sounds: true, p1: '', p2: '', p1Tag: '', p2Tag: ''
   };
   function settingsOf(s) { return Object.assign({}, DEFAULTS, s || {}); }
 
@@ -304,6 +304,10 @@
     const o = opts || {};
     const games = (matches || []).filter(m => m && m.mode === 'doubles' && (m.result === 'W' || m.result === 'L')).slice().sort((a, b) => (a.ts - b.ts) || (a.id - b.id));
     const anchor = qpAnchor(bench, st), K = SWING[st.swing] || SWING.normal;
+    // rankFrom 'tournament' (the default): only start.gg results and sets marked as played at a tournament
+    // (o.tourSets: set id -> tournament name) change the rating, which starts at 1000 like every start.gg team.
+    // Other ranked games and sets still count toward rival records. rankFrom 'all': every ranked game and set.
+    const tMode = st.rankFrom !== 'all', tour = o.tourSets || {}, start = tMode ? 1000 : anchor;
     // Build the timeline of rated items.
     const items = [], sets = {}, openSets = [];
     games.forEach(m => {
@@ -316,6 +320,7 @@
       let w = 0, l = 0, end = null;
       S.games.forEach(m => { if (end) return; if (m.result === 'W') w++; else l++; if (w >= need || l >= need) end = m; });
       S.w = w; S.l = l;
+      S.tour = tour[S.id] || '';
       if (end) items.push({kind: 'set', ts: end.ts, m: end, S, won: w > l});
       else openSets.push(S);
     });
@@ -333,13 +338,23 @@
     // Rivals: everyone you've played by name (ranked games tagged to them, or sets). A new one starts at your
     // current rating (or their linked start.gg duo's rating) and is placed quickly by double swings for 10 results.
     const rival = (key, name) => rivals[key] || (rivals[key] = {name: String(name || 'Unnamed').trim(), r: (o.rivalSeed && o.rivalSeed(key)) || r, n: 0, g: 0, s: 0, ourW: 0, ourL: 0, last: 0, linked: !!(o.rivalSeed && o.rivalSeed(key))});
-    let r = anchor, cur = null, last = null, nRanked = 0, nSet = 0, nVer = 0, placedInSeason = 0;
+    let r = start, cur = null, last = null, nRanked = 0, nSet = 0, nVer = 0, placedInSeason = 0;
     const ring = [];
     const finishSeason = () => { if (cur) { cur.last = last; seasons.push(cur); } };
     items.forEach(it => {
+      if (tMode && (it.kind === 'ranked' || (it.kind === 'set' && !it.S.tour))) {
+        // Not a tournament result: the rival's record counts, nobody's rating moves.
+        const won = it.kind === 'set' ? it.won : it.m.result === 'W', S = it.S;
+        const key = it.kind === 'set' ? nameKey(S.vs) || 'unnamed' : nameKey(it.m.vs);
+        if (!key) return;
+        const rv = rival(key, it.kind === 'set' ? S.vs || 'Unnamed' : it.m.vs);
+        if (it.kind === 'set') { rv.s++; setLog.push({S, ts: it.ts, won, delta: 0, oppR: rv.r, unrated: true}); } else rv.g++;
+        if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
+        return;
+      }
       const sea = periodOf(it.ts, st);
       if (!cur || cur.id !== sea.id) {
-        if (cur) { finishSeason(); r = 0.6 * r + 0.4 * anchor; }
+        if (cur) { finishSeason(); r = 0.6 * r + 0.4 * start; }
         cur = {...sea, startR: r, games: 0, w: 0, peak: null};
         placedInSeason = 0;
       }
@@ -372,7 +387,7 @@
         const kr = rv.n < 10 ? K * 2 : K * 1.5;
         rv.r += kr * mult * ((won ? 0 : 1) - (1 - e));
         rv.n++; rv.s++; if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
-        label = 'Set vs ' + (S.vs || 'opponent') + ' ' + S.w + '–' + S.l; nSet++;
+        label = (S.tour ? 'Tournament set vs ' : 'Set vs ') + (S.vs || 'opponent') + ' ' + S.w + '–' + S.l + (S.tour ? ' · ' + S.tour : ''); nSet++;
         extra = {set: S};
         setLog.push({S, ts: it.ts, won, delta: 0, oppR});
       } else if (it.kind === 'verified') {
@@ -402,7 +417,7 @@
       if (placedInSeason >= 10 && (cur.peak == null || r > cur.peak)) cur.peak = r;
     });
     finishSeason();
-    return {pts, seasons, anchor, games, rivals, setLog, openSets, K};
+    return {pts, seasons, anchor, start, tMode, games, rivals, setLog, openSets, K};
   }
 
   // Division with a small demotion buffer, so one loss on a boundary doesn't flip the rank back and forth.
