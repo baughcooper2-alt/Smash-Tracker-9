@@ -743,6 +743,44 @@
   }
 
   // ---------- snow ----------
+  // Six-armed snowflake crystals, drawn once into small sprites (a few designs) and then just rotated and scaled
+  // as they fall. A faint blue-grey edge keeps the white flakes visible on the light theme.
+  function flakeSprites(dpr){
+    var S = 64, out = [];
+    var designs = [
+      {br:[[.42, .32], [.68, .22]], plate:0, tip:1},
+      {br:[[.35, .22], [.55, .3], [.75, .18]], plate:0, tip:0},
+      {br:[[.55, .38]], plate:.26, tip:1},
+      {br:[[.3, .18], [.62, .34]], plate:.16, tip:0},
+      {br:[], plate:.42, tip:1, star:1}
+    ];
+    designs.forEach(function(d){
+      var cv = document.createElement('canvas'); cv.width = cv.height = S * dpr;
+      var g = cv.getContext('2d'); g.scale(dpr, dpr); g.translate(S / 2, S / 2);
+      var R = S / 2 - 5;
+      g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 3.2;
+      g.shadowColor = 'rgba(40,70,110,.55)'; g.shadowBlur = 3;
+      g.beginPath();
+      for (var k = 0; k < 6; k++){
+        var an = k * Math.PI / 3, ux = Math.cos(an), uy = Math.sin(an);
+        g.moveTo(0, 0); g.lineTo(ux * R, uy * R);
+        d.br.forEach(function(b){
+          var px = ux * R * b[0], py = uy * R * b[0], L = R * b[1];
+          [-1, 1].forEach(function(sd){ var a2 = an + sd * Math.PI / 3; g.moveTo(px, py); g.lineTo(px + Math.cos(a2) * L, py + Math.sin(a2) * L); });
+        });
+        if (d.star){ var a3 = an + Math.PI / 6, q = R * .5; g.moveTo(0, 0); g.lineTo(Math.cos(a3) * q, Math.sin(a3) * q); }
+      }
+      g.stroke();
+      if (d.plate){
+        g.beginPath();
+        for (var j = 0; j <= 6; j++){ var ap = j * Math.PI / 3 + Math.PI / 6, rp = R * d.plate; if (j) g.lineTo(Math.cos(ap) * rp, Math.sin(ap) * rp); else g.moveTo(Math.cos(ap) * rp, Math.sin(ap) * rp); }
+        g.lineWidth = 2.6; g.stroke();
+      }
+      if (d.tip){ for (var t = 0; t < 6; t++){ var at = t * Math.PI / 3; g.beginPath(); g.arc(Math.cos(at) * R, Math.sin(at) * R, 2.6, 0, Math.PI * 2); g.fill(); } }
+      out.push(cv);
+    });
+    return out;
+  }
   var snowRaf = 0, snowSize = null, snowResume = null;
   function snow(on){
     var old = document.getElementById('fx-snow');
@@ -757,13 +795,16 @@
     document.body.appendChild(c);
     var ctx = c.getContext('2d');
     var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var w = 0, h = 0, flakes = [];
+    var w = 0, h = 0, flakes = [], sprites = flakeSprites(dpr);
     snowSize = function(){
       w = window.innerWidth; h = window.innerHeight;
       c.width = w * dpr; c.height = h * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var n = Math.round(Math.min(110, w * h / 14000));
-      while (flakes.length < n) flakes.push({x:Math.random() * w, y:Math.random() * h, r:1 + Math.random() * 2.6, s:.35 + Math.random() * .9, d:Math.random() * Math.PI * 2});
+      var n = Math.round(Math.min(90, w * h / 16000));
+      while (flakes.length < n){
+        var r = 3 + Math.pow(Math.random(), 1.6) * 7; // mostly small, a few big ones up front
+        flakes.push({x:Math.random() * w, y:Math.random() * h, r:r, s:.3 + r / 10 * .8 + Math.random() * .3, d:Math.random() * Math.PI * 2,
+          a:Math.random() * Math.PI * 2, spin:(Math.random() - .5) * .03, k:Math.floor(Math.random() * sprites.length), o:.55 + r / 10 * .4});
+      }
       flakes.length = n;
     };
     snowSize();
@@ -771,17 +812,19 @@
     var last = performance.now();
     var tick = function(now){
       var dt = Math.min(50, now - last) / 16.7; last = now;
-      ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = 'rgba(255,255,255,.85)';
-      ctx.beginPath();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
       for (var i = 0; i < flakes.length; i++){
         var f = flakes[i];
-        f.d += .012 * dt; f.y += f.s * dt; f.x += Math.sin(f.d) * .45 * dt;
-        if (f.y > h + 4){ f.y = -4; f.x = Math.random() * w; }
-        if (f.x > w + 4) f.x = -4; else if (f.x < -4) f.x = w + 4;
-        ctx.moveTo(f.x + f.r, f.y); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        f.d += .012 * dt; f.y += f.s * dt; f.x += Math.sin(f.d) * .45 * dt; f.a += f.spin * dt;
+        if (f.y > h + 12){ f.y = -12; f.x = Math.random() * w; }
+        if (f.x > w + 12) f.x = -12; else if (f.x < -12) f.x = w + 12;
+        var cs = Math.cos(f.a) * dpr, sn = Math.sin(f.a) * dpr;
+        ctx.setTransform(cs, sn, -sn, cs, f.x * dpr, f.y * dpr);
+        ctx.globalAlpha = f.o;
+        ctx.drawImage(sprites[f.k], -f.r, -f.r, f.r * 2, f.r * 2);
       }
-      ctx.fill();
+      ctx.globalAlpha = 1;
       snowRaf = document.hidden ? 0 : requestAnimationFrame(tick);
     };
     snowRaf = requestAnimationFrame(tick);
