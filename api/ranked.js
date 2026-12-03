@@ -410,9 +410,11 @@ async function runUpdate(S, req, opts) {
   } else pub = buildPublic(raw, meta);
   await S.put('raw', raw);
   await S.put('public', pub);
-  await S.put('lock', {until: 0, token: ''});
-  // Large first collections take several runs; hand the rest to a fresh invocation.
-  if (busy && !error && (opts.hop || 0) < 1500 && req && req.headers && req.headers.host) {
+  // Large collections take many runs; hand the rest to a fresh invocation. The lock goes straight to the next
+  // run's token (no release in between, which a lagging storage read could hand to the next run instead).
+  const chain = busy && !error && (opts.hop || 0) < 1500 && req && req.headers && req.headers.host;
+  if (!chain) await S.put('lock', {until: 0, token: ''});
+  if (chain) {
     const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
     await S.put('lock', {until: Date.now() + 20000, token: next});
     // The next invocation answers at once and keeps working in the background, so this one only waits for that answer.
@@ -486,7 +488,8 @@ module.exports = async (req, res) => {
     if (action === 'continue') {
       const lock = await S.get('lock');
       // Storage reads can lag a write by a moment, so the lock may still show the previous run's token.
-      const ok = lock && body.token && (lock.token === body.token || (body.prev && lock.token === body.prev));
+      // A released or expired lock means no run holds it, so carrying on is safe too.
+      const ok = body.token && (!lock || !lock.until || lock.until < Date.now() || lock.token === body.token || (body.prev && lock.token === body.prev));
       if (!ok) return send(res, 403, {error: 'stale continuation'});
       const work = runUpdate(S, req, {token: body.token, prev: body.prev, hop: Number(body.hop) || 0, slot: body.slot || meta.slot});
       // On Vercel, answer right away and finish in the background; elsewhere, just wait for it.
