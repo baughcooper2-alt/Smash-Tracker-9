@@ -15,7 +15,7 @@ You only do this once, and it takes about 5 minutes.
 | `SUPABASE_URL` | Project URL, like `https://abcd1234.supabase.co` |
 | `SUPABASE_ANON_KEY` | the `anon` public key (or the publishable key) |
 
-Sync only needs the public key; never put the `service_role` or secret key in the browser. (The Ranked tab's server function uses it on the server only, see [Ranked doubles data](#ranked-doubles-data).)
+Sync only needs the public key; never put the `service_role` or secret key in the browser.
 
 ## 2. Create the tables
 
@@ -52,21 +52,8 @@ Optional: once everyone who uses it has signed in, you can stop strangers from m
 
 ## Ranked doubles data
 
-The **RANKED** tab compares your duo with real competitive doubles teams from [start.gg](https://start.gg). The results are collected by a small server function (`api/ranked.js`) so the start.gg key never reaches the browser. One-time setup:
+The **RANKED** tab needs no setup: it's built only from the games you log and the tournament results you enter on its **TOURNAMENTS** tab, and it syncs with everything else.
 
-1. **Get a start.gg token.** Log in at start.gg, click your profile picture → **Developer Settings** → **Create new token**, and copy it.
-2. **Add the environment variables** in Vercel (**Settings → Environment Variables**, Production):
-
-   | Name | Value |
-   | --- | --- |
-   | `STARTGG_API_KEY` | the start.gg token |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → `service_role` key (or the secret key). Vercel's Supabase integration usually adds it already. It stays on the server and the site never sends it to a browser. The function keeps the results in a private Storage bucket called `ranked`, which it creates by itself. |
-   | `CRON_SECRET` | optional: any long random text. Vercel sends it with the Monday update so nobody else can trigger that call. |
-
-3. **Redeploy** (Deployments → latest → ⋯ → Redeploy).
-4. Open the tracker, go to **RANKED** and press **REFRESH COMPETITIVE DATA**. The first collection covers the last 120 days and takes a while (around half an hour); it carries on by itself in the background and the tab shows how many events are left. After that, Vercel runs the update every Monday at 6:00 AM Eastern ([`vercel.json`](vercel.json)).
-5. In **RANKED → SETTINGS**, paste Cooper's and Nathan's start.gg profile links and press **FIND**, so your own tournament sets count as verified.
-
-Optional: `RANKED_LOOKBACK_DAYS` (default 120) sets how far back the first collection goes, and `RANKED_MIN_TEAMS` (default 8) the smallest event collected automatically. Linked events are always collected whatever their size.
-
-**Checking it:** opening `/api/ranked` on your site should show JSON with `"status":"ok"` (or `"collecting"` during the first run). `"missing":["STARTGG_API_KEY"]` means a variable isn't set on the Production environment.
+If you set it up earlier to collect start.gg data, that part is gone. You can delete the leftovers:
+- in Vercel, **Settings → Environment Variables**: `STARTGG_API_KEY` and `CRON_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY` if anything else uses it.
+- in Supabase, **Storage**: the `ranked` bucket.

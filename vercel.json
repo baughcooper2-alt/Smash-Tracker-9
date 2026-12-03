@@ -1,9 +1,0 @@
-{
-  "functions": {
-    "api/ranked.js": { "maxDuration": 60, "includeFiles": "ranked-core.js" }
-  },
-  "crons": [
-    { "path": "/api/ranked?cron=1", "schedule": "0 10 * * 1" },
-    { "path": "/api/ranked?cron=1", "schedule": "0 11 * * 1" }
-  ]
-}
