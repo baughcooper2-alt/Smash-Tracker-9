@@ -221,6 +221,8 @@ async function refresh(st, raw, opts, deadline) {
   //    newest first. Each month's events are collected before the next month is searched.
   if (d.done && !raw.queue.length) {
     const b = raw.back || (raw.back = {to: raw.firstFrom || d.from, page: 1, finished: false});
+    // Search and collect in turns until this run's time is up (most pages of a month hold no doubles events).
+    while ((!b.finished || raw.queue.length) && left() > 20000) {
     while (!b.finished && !raw.queue.length && left() > 20000) {
       const from = Math.max(BACKFILL_FLOOR, b.to - BACKFILL_STEP), upper = b.upper || b.to;
       const data = await gql(Q_TOURNAMENTS, {p: b.page, s: 'startAt desc', f: {past: true, videogameIds: [SSBU], afterDate: from, beforeDate: upper}});
@@ -235,6 +237,7 @@ async function refresh(st, raw, opts, deadline) {
       const q = raw.queue[0];
       await collectEvent(raw, q, deadline);
       if (q.page === -1) { raw.queue.shift(); raw.done[q.id] = now; }
+    }
     }
   }
   return raw;
@@ -367,7 +370,7 @@ async function readBody(req) {
 async function runUpdate(S, req, opts) {
   const started = Date.now(), deadline = started + BUDGET_MS;
   const lock = await S.get('lock');
-  if (lock && lock.until > Date.now() && lock.token !== opts.token) return {status: 'busy'};
+  if (lock && lock.until > Date.now() && lock.token !== opts.token && !(opts.prev && lock.token === opts.prev)) return {status: 'busy'};
   const token = opts.token || crypto.randomBytes(12).toString('hex');
   await S.put('lock', {until: Date.now() + BUDGET_MS + 15000, token});
   let raw = (await S.get('raw')) || {}, pub = await S.get('public'), error = null;
@@ -409,12 +412,12 @@ async function runUpdate(S, req, opts) {
   await S.put('public', pub);
   await S.put('lock', {until: 0, token: ''});
   // Large first collections take several runs; hand the rest to a fresh invocation.
-  if (busy && !error && (opts.hop || 0) < 400 && req && req.headers && req.headers.host) {
+  if (busy && !error && (opts.hop || 0) < 1500 && req && req.headers && req.headers.host) {
     const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
     await S.put('lock', {until: Date.now() + 20000, token: next});
     // The next invocation answers at once and keeps working in the background, so this one only waits for that answer.
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(4000, Math.min(15000, started + 57000 - Date.now())));
-    try { await fetch(proto + '://' + req.headers.host + '/api/ranked', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'continue', token: next, hop: (opts.hop || 0) + 1, slot: opts.slot}), signal: ctl.signal}); } catch (e) {}
+    try { await fetch(proto + '://' + req.headers.host + '/api/ranked', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'continue', token: next, prev: token, hop: (opts.hop || 0) + 1, slot: opts.slot}), signal: ctl.signal}); } catch (e) {}
     clearTimeout(timer);
   }
   return {status: meta.status, meta: pub.meta};
@@ -482,8 +485,10 @@ module.exports = async (req, res) => {
     }
     if (action === 'continue') {
       const lock = await S.get('lock');
-      if (!lock || !body.token || lock.token !== body.token) return send(res, 403, {error: 'stale continuation'});
-      const work = runUpdate(S, req, {token: body.token, hop: Number(body.hop) || 0, slot: body.slot || meta.slot});
+      // Storage reads can lag a write by a moment, so the lock may still show the previous run's token.
+      const ok = lock && body.token && (lock.token === body.token || (body.prev && lock.token === body.prev));
+      if (!ok) return send(res, 403, {error: 'stale continuation'});
+      const work = runUpdate(S, req, {token: body.token, prev: body.prev, hop: Number(body.hop) || 0, slot: body.slot || meta.slot});
       // On Vercel, answer right away and finish in the background; elsewhere, just wait for it.
       if (waitUntil(work.catch(() => {}))) return send(res, 202, {status: 'continuing'});
       return send(res, 200, await work);
