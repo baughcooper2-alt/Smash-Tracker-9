@@ -39,11 +39,11 @@ Once served over `http`/`https`, most browsers will offer an "Install" or "Add t
 - **Mac (Safari):** File → **Add to Dock**.
 - **Mac (Chrome):** the install icon at the right of the address bar, or ⋮ → Cast, save, and share → **Install page as app**.
 
-An installed app keeps its own storage, separate from the browser tab. Open the app once, go to **SYNC** and sign in; after that it loads your data from the cloud every time, with no restoring from backups.
+An installed app keeps its own storage, separate from the browser tab. Open the app once, go to **⚙ SETTINGS → SYNC** and sign in; after that it loads your data from the cloud every time, with no restoring from backups.
 
 ## Cloud sync and phone remote
 
-Sign in on the tracker's **SYNC** tab and your games, fighters, KOs, roster and portraits live in a Supabase database that every signed-in device reads and writes live. The phone remote (`remote.html`, linked by QR code on the SYNC tab) has two screens. **LOG GAME**: pick fighters, count KOs, tap WIN/LOSS, pick stocks. **SESSION**: today’s record, win rate, stock diff, streaks, KOs, six-stocks, momentum, your picks, toughest opponents and every game. It works even when the tracker is closed. Every device keeps a local copy, so it still works offline and catches up when it reconnects.
+Sign in on the tracker's **SYNC** page (⚙ SETTINGS → SYNC) and your games, fighters, KOs, roster and portraits live in a Supabase database that every signed-in device reads and writes live. The phone remote (`remote.html`, linked by QR code on the SYNC tab) has two screens. **LOG GAME**: pick fighters, count KOs, tap WIN/LOSS, pick stocks. **SESSION**: today’s record, win rate, stock diff, streaks, KOs, six-stocks, momentum, your picks, toughest opponents and every game. It works even when the tracker is closed. Every device keeps a local copy, so it still works offline and catches up when it reconnects.
 
 One-time setup (Supabase + Vercel): see [SYNC-SETUP.md](SYNC-SETUP.md). Without it the tracker works exactly as before, saving on the device only.
 
@@ -53,11 +53,11 @@ The phone remote has three tabs: **LOG** (with its own game timer), **SESSION** 
 
 - **Swipe** left or right on the page to move to the next or previous tab (charts, the tab bar, buttons and inputs don't trigger it).
 - **Tab bar:** shows the four tabs you use most plus **⋯ MORE**, which opens the rest as big menu tiles. When you're on one of those, the MORE button shows its name. The bar is worked out once per visit so it never reshuffles under your thumb.
-- **Haptics:** wins, losses and six-stocks each have their own vibration pattern, and the remote ticks on taps (with its own patterns for rematch and undo). Switch it off in the MORE sheet on the tracker or the remote's footer. Vibration works on Android; iPhones don't let web pages vibrate.
+- **Haptics:** wins, losses and six-stocks each have their own vibration pattern, and the remote ticks on taps (with its own patterns for rematch and undo). Switch it off in ⚙ SETTINGS (or the MORE sheet) on the tracker or the remote's footer. Vibration works on Android; iPhones don't let web pages vibrate.
 
 ## Look
 
-The tracker and the phone remote are styled after the Smash Ultimate menus: a rounded heavy typeface, a black header with a red edge, tabs as slanted colour tiles (Home red, Session orange, Stats blue, Random green, Tiers pink, Roster gold, Sync purple) with a yellow frame on the one you're on, black slanted plates for section titles, slanted tiles for the big buttons (Resume Session, WIN, LOSS) that light up with a yellow frame, striped backgrounds, and a black info bar along the bottom on computers that describes the current tab and shows the time. The character select matches too. On a computer it has a yellow slanted banner with a red round back button, a yellow frame on the hovered fighter, and striped player cards in each player's colour (P1 red, P2 blue, CPUs grey) with white name plates. On phones the fighter picker is a dark select screen with portrait tiles, name strips and a yellow frame on the current pick. Switching tabs is a quick two-step: the tab you tapped lights up immediately, the current page fades and slides out (about 0.15s), the page jumps back to the top while it's invisible, and the new page fades and slides in from the side you're heading toward (about 0.35s). It only animates opacity and position, so it stays smooth on phones and works in every browser; reduced-motion settings turn it off. On phones the tab bar scrolls itself to keep the current tab in view. It's an inspired look built from scratch, with no Nintendo logos or artwork.
+The tracker and the phone remote are styled after the Smash Ultimate menus: a rounded heavy typeface, a black header with a red edge, tabs as slanted colour tiles in the order Home (red), Session (orange), Stats (blue), Awards (gold), Tiers (pink), Random (green), Rivals (magenta), Pro (indigo) with a yellow frame on the one you're on, black slanted plates for section titles, slanted tiles for the big buttons (Resume Session, WIN, LOSS) that light up with a yellow frame, striped backgrounds, and a black info bar along the bottom on computers that describes the current tab and shows the time. The character select matches too. On a computer it has a yellow slanted banner with a red round back button, a yellow frame on the hovered fighter, and striped player cards in each player's colour (P1 red, P2 blue, CPUs grey) with white name plates. On phones the fighter picker is a dark select screen with portrait tiles, name strips and a yellow frame on the current pick. Switching tabs is a quick two-step: the tab you tapped lights up immediately, the current page fades and slides out (about 0.15s), the page jumps back to the top while it's invisible, and the new page fades and slides in from the side you're heading toward (about 0.35s). It only animates opacity and position, so it stays smooth on phones and works in every browser; reduced-motion settings turn it off. On phones the tab bar scrolls itself to keep the current tab in view. It's an inspired look built from scratch, with no Nintendo logos or artwork.
 
 **Dark mode:** the theme button in the header cycles **🌗 AUTO** (follows your phone or computer's light/dark setting and switches with it), **🌙 DARK** and **☀️ LIGHT**. Dark keeps the same look on charcoal: the colour tiles, yellow frames, stripes, slanted plates and charts all carry over, and the Prime Time heatmap uses darker fills. The phone remote follows the same setting on that device and has its own **THEME** switch in the footer. The choice is saved per device, and the page starts in the right mode so it never flashes white.
 
@@ -138,7 +138,7 @@ The squares are sized to fill the screen: the grid spreads across the full width
 - **Match log calendar:** 📅 next to the night picker opens a month calendar; days you played are colored by how they went. Tap one to open that night.
 - **Mini scoreboard:** while a session is going (a game in the last 3 hours), every other tab shows a small TONIGHT 5–2 pill with the streak and your fighter. Tap it to jump back to Session.
 - **Reorder favorites:** drag the ★ FAVORITES chips (phone picker) or tiles (computer character select) into the order you want.
-- **Split view (computer, 1200px+):** turn it on in 🎨 and Session gets a live column of your pinned Stats cards (or Win rate goal, Decision points and Last win clock if nothing's pinned).
+- **Split view (computer, 1200px+):** turn it on in ⚙ SETTINGS and Session gets a live column of your pinned Stats cards (or Win rate goal, Decision points and Last win clock if nothing's pinned).
 - **Swipe to edit:** on a phone, swipe a game in the match log to the left for big **EDIT** and **DELETE** buttons (tap the row to close it).
 - **Play calendar** (Tiers tab): a **GAMES / RECORD** switch. RECORD colors each day by how it went, red for a losing day, green for a winning one, deeper the more lopsided.
 
@@ -146,9 +146,19 @@ The squares are sized to fill the screen: the grid spreads across the full width
 
 Switching tabs crossfades: the old tab slides a little and fades out while the new one slides in from the side you're heading, and the header, tab bar and info bar stay perfectly still. Browsers without that feature swap the tab at once with a short slide-in. Pages open at the top, and nothing animates if your device asks for reduced motion.
 
-## Style & theme (🎨 in the header)
+## Settings (⚙ in the header)
 
-Switches saved on this device (light / dark stays on the AUTO button):
+The tab bar holds the eight main tabs: **Home, Session, Stats, Awards, Tiers, Random, Rivals, Pro**. Everything else lives behind the **⚙ SETTINGS** button in the top right, which turns yellow while you're in it. Settings has three sections across the top:
+
+- **GENERAL:** on/off switches for **sound effects**, **haptics** and **snow**, the **commentator** voice (shows the current one, CHANGE opens the voice picker), and **theme** as an AUTO / LIGHT / DARK picker. Below that are the style effects listed next.
+- **ROSTER:** the fighter customizer (names and portraits), unchanged.
+- **SYNC:** cloud sync and the phone remote QR code, unchanged.
+
+The gear opens whichever section you used last; pressing it again on a Settings page takes you back to the tab you came from. Keyboard: **1–8** jump to the tabs, **9** opens Settings. Swiping on a phone moves between the eight main tabs only. Everything is saved on this device.
+
+### Style effects
+
+Switches under GENERAL → STYLE EFFECTS, saved on this device:
 - **Tab patterns:** each tab has its own faint background: grid paper on Stats, dots on Rivals, sunburst on Awards, confetti on Random, chevrons on Tiers and more.
 - **Speed lines:** animated speed lines behind Session (they stop if your device asks for reduced motion).
 - **Broadcast mode** (off by default): an esports-style score bug (LIVE · tonight's record · all-time win rate · streak · rival) and a lower-third that slides in after every game ("GAME 7 · WIN · 3 STOCKS — Bowser def. Terry").
