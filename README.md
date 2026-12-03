@@ -215,7 +215,7 @@ Every fighter has a full profile page: a big portrait, record and win rate on yo
 - **Fighter usage over time** (follows the range): a stacked chart of each player's top 6 fighters' share of picks per night, week or month (whichever fits the range), hover a column for that period's split.
 - **Decision points** (follows the range, Cooper or Nathan): after a loss, and after a win, does staying on the same fighter or switching win more often in the next game that night? A verdict needs 5+ games each way. Also your record in **rubber matches** (game 3 after going 1–1 with the same opponents on the same night).
 - **Last win clock:** days since each fighter (3+ games) last won, coldest first: green this week, gold this month, red 30+ days, NEVER if it hasn't won yet. Tap one for its profile.
-- **Six-stock rate by fighter** (follows the range): bars for fighters with 5+ games, with a red line at the overall rate.
+- **Six-stocks by fighter** (follows the range): every fighter with a six-stock, ranked by how many they have (ties go to the fighter with fewer games).
 - **Season barcode** (follows the range): every night as a stripe, wider for more games, colored by win rate, with a gold top for a six-stock night. Hover a stripe for the night's record.
 - **Record timeline:** one lane per Record Book record, with a dot every time it was set or broken (the big gold dot is the current record), plus the latest records broken.
 - **Fire trail:** stretches of the win-rate trend chart at 70% or better (2+ games a point) glow and flicker.
