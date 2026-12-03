@@ -63,7 +63,7 @@ The tracker and the phone remote are styled after the Smash Ultimate menus: a ro
 
 ## Home page
 
-Home shows a **Top 10 for each player** — Cooper (his own fighter in every game) and Nathan (his doubles picks plus any 1v1 where he's tagged as the rival), ranked by wins. The **ALL / 1V1 / 2V2** switch filters both boards, and tapping a fighter opens its breakdown.
+Home shows a **Top 10 for each player** — Cooper (his own fighter in every game) and Nathan (his doubles picks plus any 1v1 where he's tagged as the rival). Win rate comes first, weighed against games played: each fighter is ranked as if it had already played 5 games at 50%, so a lucky 3–1 can't top a fighter that's 11–6, and with the same rate the one with more games ranks higher. Each row shows the win rate, W–L and games. The **ALL / 1V1 / 2V2** switch filters both boards, and tapping a fighter opens its breakdown.
 
 ## Character select (computer)
 
