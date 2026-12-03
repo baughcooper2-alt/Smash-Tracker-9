@@ -1032,18 +1032,14 @@
   function setKv(patch){ D.kv = Object.assign({}, D.kv, patch); changed(); }
 
   var pendingExtra = null;
-  // Ranked / Quick Play / Set, as picked on the tracker's Session tab (same rules as rankedTag in index.html).
-  function rankedTag(dubs, swap){
-    if (!dubs) return {};
-    if (swap) return {rq:'quick'};
-    var r = get('ranked') || {}, a = r.activeSet;
-    if (r.queue === 'set' && a && a.id){
-      var G = D.matches.filter(function(x){ return x.set === a.id; }), need = Math.floor((a.bo || 3) / 2) + 1;
-      var w = G.filter(function(x){ return x.result === 'W'; }).length;
-      if (w < need && G.length - w < need) return {rq:'set', set:a.id, bo:a.bo || 3, vs:a.vs || ''};
-      return {rq: a.prev === 'quick' ? 'quick' : 'ranked'};
-    }
-    return {rq: r.queue === 'quick' ? 'quick' : 'ranked'};
+  // While a set started on the tracker's Pro tab is on, games count toward it until one side has won
+  // (same rules as setTag in index.html). A handed-off game, or one in the other mode, isn't part of the set.
+  function setTag(mode, swap){
+    var a = (get('ranked') || {}).activeSet;
+    if (!a || !a.id || swap || mode !== (a.mode || 'doubles')) return {};
+    var G = D.matches.filter(function(x){ return x.set === a.id; }), need = Math.floor((a.bo || 3) / 2) + 1;
+    var w = G.filter(function(x){ return x.result === 'W'; }).length;
+    return w < need && G.length - w < need ? {rq:'set', set:a.id, bo:a.bo || 3, vs:a.vs || ''} : {};
   }
   function logGame(result, margin){
     var mode = get('mode'), dubs = mode === 'doubles', swap = !!get('handoffOn');
@@ -1066,7 +1062,7 @@
       koNathan: Number(get('koNathan')) || 0,
       stocks: Number(get('stocks')) || 3
     };
-    Object.assign(m, rankedTag(dubs, swap));
+    Object.assign(m, setTag(mode, swap));
     if (pendingExtra){ Object.assign(m, pendingExtra); pendingExtra = null; }
     if (S.gameStart){ var dur = Math.round((Date.now() - S.gameStart) / 1000); if (dur >= 10 && dur <= (S.gameAuto ? 900 : 3600) && !m.dur) m.dur = dur; }
     var autoT = autoTimerOn(); S.gameStart = autoT ? Date.now() : null; S.gameAuto = autoT;
