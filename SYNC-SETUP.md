@@ -31,9 +31,9 @@ In Vercel go to **Deployments**, open the latest one, and choose **⋯ → Redep
 
 ## 5. Sign in
 
-1. Open the tracker, go to the **SYNC** tab, type an email and a password, and tap **CREATE ACCOUNT**. The games already on that device upload automatically.
-2. On your phone, scan the QR code on the SYNC tab (or open `/remote.html`), then sign in with the same email and password. Then use Share → **Add to Home Screen**.
-3. Any other computer or tablet: open the tracker, go to **SYNC**, and tap **SIGN IN**. If that device has games the cloud doesn't, it asks whether to add them or throw them away.
+1. Open the tracker, open **⚙ SETTINGS → SYNC**, type an email and a password, and tap **CREATE ACCOUNT**. The games already on that device upload automatically.
+2. On your phone, scan the QR code on the SYNC page (⚙ SETTINGS → SYNC, or open `/remote.html`), then sign in with the same email and password. Then use Share → **Add to Home Screen**.
+3. Any other computer or tablet: open the tracker, go to **⚙ SETTINGS → SYNC**, and tap **SIGN IN**. If that device has games the cloud doesn't, it asks whether to add them or throw them away.
 
 Optional: once everyone who uses it has signed in, you can stop strangers from making accounts. In Supabase, go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**. Each account only ever sees its own data either way.
 
@@ -48,7 +48,7 @@ Optional: once everyone who uses it has signed in, you can stop strangers from m
 
 - **SYNC tab says "NOT SET UP YET"** after you redeployed: check the environment variables are on the **Production** environment and named exactly as above. Opening `/api/sync-config` on your site should show a `url` and a `key`.
 - **Wrong email or password** on a new device: the account is made once (step 5.1). After that, every device uses **SIGN IN**.
-- **Not using Vercel:** on the SYNC tab, tap **ENTER KEYS BY HAND** and paste the Project URL and anon key. This saves on that device only.
+- **Not using Vercel:** on the SYNC page (⚙ SETTINGS → SYNC), tap **ENTER KEYS BY HAND** and paste the Project URL and anon key. This saves on that device only.
 
 ## Pro tab data
 
