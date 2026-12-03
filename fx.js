@@ -4,7 +4,8 @@
 //   SmashFX.soundOn() / SmashFX.setSound(on)                     sound effects on or off (saved per device)
 //   SmashFX.voice() / SmashFX.setVoice('heart'|'michael'|'hype'|'salty'|'brit'|'custom'|'off')  commentator (per device)
 // result() also takes quip:'six'|'stomp'|'closeW'|'closeL'|'bad'|'win'|'loss'|'hotW'|'coldL', duo:true for 2v2,
-// and teams:{left:[{name,img,color}], right:[...], winner:'left'|'right'} for the GAME! results screen.
+// and teams:{left:[{name,img,color,render}], right:[...], winner:'left'|'right'} for the GAME! results screen
+// (render: an optional full-body image path shown big behind the cards).
 // Result sounds are recorded clips in sounds/ (credits in sounds/CREDITS.txt); interface sounds are synthesized.
 (function(){
   'use strict';
@@ -71,6 +72,29 @@
     '#fxr .fxr-side.won .fxr-pic{border-color:#f2c14e;box-shadow:0 0 0 3px #17140f,0 0 30px rgba(242,193,78,.85)}',
     '#fxr .fxr-side.lost{filter:grayscale(.85) brightness(.75);transform:scale(.9)}',
     '#fxr .fxr-vs{font-size:clamp(20px,3.4vw,36px);color:#fffdf7;-webkit-text-stroke:2px #17140f;paint-order:stroke fill}',
+    /* full-body renders behind the results: winners slam in from their side over speed lines, losers sit greyed out */
+    '#fxr .fxr-rnd{position:absolute;inset:0;overflow:hidden;pointer-events:none}',
+    '#fxr .fxr-rs{position:absolute;bottom:-3vh;height:min(88vh,760px);display:flex;align-items:flex-end;animation:fxrFade .4s ease var(--out,1.75s) forwards}',
+    '#fxr .fxr-rs.l{left:-3vw}',
+    '#fxr .fxr-rs.r{right:-3vw;flex-direction:row-reverse}',
+    '#fxr .fxr-rs img{display:block;height:100%;width:auto;max-width:min(48vw,640px);object-fit:contain;object-position:bottom;filter:drop-shadow(0 18px 30px rgba(0,0,0,.55))}',
+    '#fxr .fxr-rs img+img{height:84%;position:relative;z-index:-1}',
+    '#fxr .fxr-rs.l img+img{margin-left:-15vw}',
+    '#fxr .fxr-rs.r img+img{margin-right:-15vw}',
+    '#fxr .fxr-rs.won.l{animation:fxrRndL .55s cubic-bezier(.2,.9,.3,1.12) both,fxrFade .4s ease var(--out,1.75s) forwards}',
+    '#fxr .fxr-rs.won.r{animation:fxrRndR .55s cubic-bezier(.2,.9,.3,1.12) both,fxrFade .4s ease var(--out,1.75s) forwards}',
+    '#fxr.perfect .fxr-rs.won img{filter:drop-shadow(0 0 22px rgba(255,214,90,.9)) drop-shadow(0 18px 30px rgba(0,0,0,.55))}',
+    '#fxr .fxr-rs.lost{height:min(66vh,560px);opacity:.75;animation:fxrRndLost .7s ease both,fxrFade .4s ease var(--out,1.75s) forwards}',
+    '#fxr .fxr-rs.lost img{filter:grayscale(1) brightness(.45) contrast(1.1)}',
+    '#fxr .fxr-lines{position:absolute;top:8%;bottom:8%;width:72vw;opacity:.9;background:repeating-linear-gradient(180deg,transparent 0 9px,rgba(255,255,255,.2) 9px 11px,transparent 11px 26px,rgba(255,255,255,.1) 26px 27px,transparent 27px 41px);animation:fxrLines .32s linear infinite,fxrFade .4s ease var(--out,1.75s) forwards}',
+    '#fxr .fxr-lines.l{left:0;-webkit-mask-image:linear-gradient(90deg,#000 20%,transparent);mask-image:linear-gradient(90deg,#000 20%,transparent)}',
+    '#fxr .fxr-lines.r{right:0;-webkit-mask-image:linear-gradient(270deg,#000 20%,transparent);mask-image:linear-gradient(270deg,#000 20%,transparent)}',
+    '#fxr .fxr-tm{z-index:1}',
+    '@keyframes fxrRndL{0%{transform:translateX(-70vw) skewX(-12deg);opacity:0}60%{transform:translateX(2vw) skewX(3deg);opacity:1}100%{transform:none;opacity:1}}',
+    '@keyframes fxrRndR{0%{transform:translateX(70vw) skewX(12deg);opacity:0}60%{transform:translateX(-2vw) skewX(-3deg);opacity:1}100%{transform:none;opacity:1}}',
+    '@keyframes fxrRndLost{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:.75}}',
+    '@keyframes fxrLines{from{background-position:0 0}to{background-position:0 41px}}',
+    '@media (max-width:700px){#fxr .fxr-rs{height:min(60vh,520px)}#fxr .fxr-rs img{max-width:82vw}#fxr .fxr-rs.lost{height:min(30vh,260px)}#fxr .fxr-rs.lost img{max-width:40vw}#fxr .fxr-rs.l img+img{margin-left:-30vw}#fxr .fxr-rs.r img+img{margin-right:-30vw}}',
     '@keyframes fxrGame{0%{transform:translateY(-50%) scale(2.6) rotate(-8deg);opacity:0}35%{transform:translateY(-50%) scale(.94) rotate(-4deg);opacity:1}50%{transform:translateY(-50%) scale(1.03) rotate(-4deg)}82%{opacity:1}100%{transform:translateY(-50%) scale(1.12) rotate(-4deg);opacity:0}}',
     '@keyframes fxrSlash{0%{transform:skewY(-6deg) scaleX(0);opacity:.9}30%{transform:skewY(-6deg) scaleX(1)}80%{opacity:.9}100%{transform:skewY(-6deg) scaleX(1);opacity:0}}'
   ].join('\n');
@@ -176,6 +200,16 @@
         '<div class="fxr-nm">' + esc((f && f.name) || '?') + '</div></div>';
     }).join('') + '</div>';
   }
+  // Full-body renders for both teams (each fighter's optional f.render, a same-site image path).
+  function rendersHtml(tm, out){
+    var side = function(list, pos, won){
+      var imgs = (list || []).filter(function(f){ return f && f.render && /^[a-z0-9_\/.-]+$/i.test(f.render); })
+        .map(function(f){ return '<img alt="" src="' + esc(f.render) + '">'; }).join('');
+      return imgs ? (won ? '<div class="fxr-lines ' + pos + '"></div>' : '') + '<div class="fxr-rs ' + pos + (won ? ' won' : ' lost') + '">' + imgs + '</div>' : '';
+    };
+    var h = side(tm.left, 'l', tm.winner === 'left') + side(tm.right, 'r', tm.winner === 'right');
+    return h ? '<div class="fxr-rnd" style="--out:' + out + '">' + h + '</div>' : '';
+  }
   function result(o){
     o = o || {};
     var snd = o.kind === 'perfect' || o.kind === 'loss' ? o.kind : 'win';
@@ -206,6 +240,8 @@
       if (tm){
         var g = el.querySelector('.game'), sl = el.querySelector('.slash');
         if (g) g.remove(); if (sl) sl.remove();
+        var rh = rendersHtml(tm, kind === 'perfect' ? '2.7s' : kind === 'loss' ? '1.6s' : '1.75s');
+        if (rh) el.insertAdjacentHTML('beforeend', rh);
         var r = document.createElement('div'); r.className = 'res'; r.innerHTML = resHtml; el.appendChild(r);
       }
       stopParticles = particles(el.querySelector('canvas'), kind);
