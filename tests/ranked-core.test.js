@@ -234,4 +234,15 @@ test('by default only start.gg results and tournament sets change the rank', () 
   assert.strictEqual(H2.pts.length, 1); assert.strictEqual(H2.pts[0].kind, 'verified');
 });
 
+test('entered tournament results are rated as tournament sets', () => {
+  const TS = C.settingsOf({});
+  const manual = [{id: 'm1', tour: 'Fusion Academy 41', ts: T0, vs: 'Jake', w: 2, l: 0}, {id: 'm2', tour: 'Fusion Academy 41', ts: T0 + 3600e3, vs: 'Twin Peaks', w: 1, l: 2}, {id: 'bad', ts: T0, vs: 'X', w: 1, l: 1}];
+  const H = C.ourHistory([], TS, null, null, {manual});
+  assert.strictEqual(H.pts.length, 2, 'a tied score is skipped');
+  assert.ok(H.pts[0].won && H.pts[0].delta > 0 && !H.pts[1].won && H.pts[1].delta < 0);
+  assert.strictEqual(H.pts[1].vn, 2, 'tournament sets count toward confidence');
+  assert.deepStrictEqual([H.rivals.jake.ourW, H.rivals.jake.s], [1, 1]);
+  assert.ok(/Fusion Academy 41/.test(H.pts[0].label));
+});
+
 console.log(n + ' tests passed');

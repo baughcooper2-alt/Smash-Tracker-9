@@ -1,4 +1,4 @@
-// Ranked doubles engine shared by the tracker (browser) and the /api/ranked function (Node).
+// Ranked doubles engine for the Ranked tab (also loadable in Node for the tests).
 // No DOM, no network: divisions, Glicko-2 for real tournament sets, the estimated rating for our own
 // Quickplay games, seasons, weekly recaps and ranked achievements. Every number the Ranked tab shows comes from here.
 (function (root, factory) {
@@ -304,8 +304,8 @@
     const o = opts || {};
     const games = (matches || []).filter(m => m && m.mode === 'doubles' && (m.result === 'W' || m.result === 'L')).slice().sort((a, b) => (a.ts - b.ts) || (a.id - b.id));
     const anchor = qpAnchor(bench, st), K = SWING[st.swing] || SWING.normal;
-    // rankFrom 'tournament' (the default): only start.gg results and sets marked as played at a tournament
-    // (o.tourSets: set id -> tournament name) change the rating, which starts at 1000 like every start.gg team.
+    // rankFrom 'tournament' (the default): only tournament results change the rating: entered results (o.manual),
+    // sets marked as played at a tournament (o.tourSets: set id -> tournament name) and any verified sets. It starts at 1000.
     // Other ranked games and sets still count toward rival records. rankFrom 'all': every ranked game and set.
     const tMode = st.rankFrom !== 'all', tour = o.tourSets || {}, start = tMode ? 1000 : anchor;
     // Build the timeline of rated items.
@@ -323,6 +323,13 @@
       S.tour = tour[S.id] || '';
       if (end) items.push({kind: 'set', ts: end.ts, m: end, S, won: w > l});
       else openSets.push(S);
+    });
+    // Tournament results entered by hand (from start.gg or anywhere else): one set each, always a tournament set.
+    (o.manual || []).forEach(x => {
+      const w = Math.max(0, Number(x.w) || 0), l = Math.max(0, Number(x.l) || 0);
+      if (!x || w === l || !x.ts) return;
+      const S = {id: x.id, bo: 2 * Math.max(w, l) - 1, vs: x.vs || '', w, l, tour: x.tour || 'Tournament', games: [], manual: true};
+      items.push({kind: 'set', ts: x.ts, m: {id: x.id, ts: x.ts, manual: true}, S, won: w > l});
     });
     const vsets = ver && ver.sets ? ver.sets : [];
     const lastOfEvent = {};
@@ -387,7 +394,9 @@
         const kr = rv.n < 10 ? K * 2 : K * 1.5;
         rv.r += kr * mult * ((won ? 0 : 1) - (1 - e));
         rv.n++; rv.s++; if (won) rv.ourW++; else rv.ourL++; rv.last = it.ts;
-        label = (S.tour ? 'Tournament set vs ' : 'Set vs ') + (S.vs || 'opponent') + ' ' + S.w + '–' + S.l + (S.tour ? ' · ' + S.tour : ''); nSet++;
+        label = (S.tour ? 'Tournament set vs ' : 'Set vs ') + (S.vs || 'opponent') + ' ' + S.w + '–' + S.l + (S.tour ? ' · ' + S.tour : '');
+        // Tournament sets carry the weight start.gg sets used to (they count toward a High confidence).
+        if (S.tour) nVer++; else nSet++;
         extra = {set: S};
         setLog.push({S, ts: it.ts, won, delta: 0, oppR});
       } else if (it.kind === 'verified') {
