@@ -89,7 +89,7 @@ test('three-month seasons start December 1 (Season 1 = Dec 2026 – Feb 2027)', 
 function games(results, start, gap, extra) {
   return results.map((w, i) => ({id: i + 1, ts: start + i * gap, mode: 'doubles', result: w ? 'W' : 'L', margin: w ? 2 : 1, me: 'a', partner: 'b', ...(extra || {})}));
 }
-const ST = C.settingsOf({});
+const ST = C.settingsOf({rankFrom: 'all'});
 const bench = {median: 1100, sorted: Array.from({length: 100}, (_, i) => 900 + i * 4)};
 const T0 = Date.parse('2026-10-02T12:00:00Z');
 const last = (H) => H.pts[H.pts.length - 1];
@@ -114,7 +114,7 @@ test('Quick Play games are tracked but never move the rating', () => {
   const a = C.ourHistory(base, ST, bench, null);
   const b = C.ourHistory(base.concat(games([1, 1, 1], T0 + 40 * 3600e3, 3600e3, {rq: 'quick'}).map((m, i) => ({...m, id: 100 + i}))), ST, bench, null);
   assert.strictEqual(last(a).r, last(b).r); assert.strictEqual(b.games.length, 18); assert.strictEqual(b.pts.length, 15);
-  const legacy = C.ourHistory(base, C.settingsOf({legacyRanked: false}), bench, null);
+  const legacy = C.ourHistory(base, C.settingsOf({rankFrom: 'all', legacyRanked: false}), bench, null);
   assert.strictEqual(legacy.pts.length, 0, 'games before the switch can count as Quick Play');
 });
 
@@ -181,7 +181,7 @@ test('all-time ranking (the default) never resets; seasons are optional', () => 
 test('in seasons mode a new season softly resets toward the baseline instead of wiping progress', () => {
   const s4 = games(Array(40).fill(1), Date.parse('2026-11-01T12:00:00Z'), 3600e3);
   const s5 = games([1], Date.parse('2026-12-05T12:00:00Z'), 3600e3).map(m => ({...m, id: 999}));
-  const H = C.ourHistory(s4.concat(s5), C.settingsOf({seasonMode: 'seasons'}), bench, null);
+  const H = C.ourHistory(s4.concat(s5), C.settingsOf({rankFrom: 'all', seasonMode: 'seasons'}), bench, null);
   const endS4 = H.pts[39].r, startS5 = H.seasons[1].startR;
   assert.ok(startS5 < endS4 && startS5 > H.anchor, 'soft reset between baseline and last rating');
   near(startS5, 0.6 * endS4 + 0.4 * H.anchor, 1e-6);
@@ -212,6 +212,26 @@ test('leaderboard records filter by time, online and region', () => {
   const U2 = C.unpack(pub), all2 = C.teamRecords(U2, {});
   assert.deepStrictEqual([all2[0].w, all2[0].l, all2[0].n, all2[0].eventCount], [40, 10, 50, 12]);
   assert.strictEqual(C.teamRecords(U2, {online: 'online'})[0].n, 1, 'filtered views still use detailed sets');
+});
+
+test('by default only start.gg results and tournament sets change the rank', () => {
+  const TS = C.settingsOf({});
+  assert.strictEqual(TS.rankFrom, 'tournament');
+  // Ranked games and a casual set: no rank at all, but the rival records still count.
+  const casual = games([1, 0, 1], T0, 3600e3, {vs: 'Jake'}).concat(games([1, 1], T0 + 10 * 3600e3, 600e3, {rq: 'set', set: 's1', bo: 3, vs: 'Jake'}).map((m, i) => ({...m, id: 400 + i})));
+  const H0 = C.ourHistory(casual, TS, bench, null);
+  assert.strictEqual(H0.pts.length, 0, 'unranked: nothing rated');
+  assert.deepStrictEqual([H0.rivals.jake.g, H0.rivals.jake.s, H0.rivals.jake.ourW, H0.rivals.jake.ourL], [3, 1, 3, 1]);
+  assert.strictEqual(H0.rivals.jake.r, 1000, 'a casual result does not move the rival either');
+  // The same set marked as played at a tournament is rated, from a 1000 start.
+  const H1 = C.ourHistory(casual, TS, bench, null, {tourSets: {s1: 'Midnight Mashers 12'}});
+  assert.strictEqual(H1.pts.length, 1);
+  const p = last(H1);
+  assert.strictEqual(p.kind, 'set'); assert.ok(p.delta > 0 && Math.abs(p.r - p.delta - 1000) < 1e-9);
+  assert.ok(/Midnight Mashers 12/.test(p.label));
+  // start.gg sets count too.
+  const H2 = C.ourHistory(casual, TS, bench, {sets: [{ts: Math.floor((T0 + 20 * 3600e3) / 1000), won: true, oppR: 1100, ga: 2, gb: 1, evId: 9}], events: {}});
+  assert.strictEqual(H2.pts.length, 1); assert.strictEqual(H2.pts[0].kind, 'verified');
 });
 
 console.log(n + ' tests passed');

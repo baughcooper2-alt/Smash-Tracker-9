@@ -21,7 +21,7 @@ const C = require('../ranked-core.js');
 
 const SSBU = 1386;
 const PRIORITY = ['Midnight Mashers', 'Fusion Academy', 'Doubles With Marquito'];
-const BUDGET_MS = Number(process.env.RANKED_BUDGET_MS) || 48000;
+const BUDGET_MS = Number(process.env.RANKED_BUDGET_MS) || 40000;
 const PUBLIC_DAYS = 365;      // sets and placements sent to browsers (all-time records and ratings use everything)
 const SSBU_LAUNCH = Math.floor(Date.parse('2018-12-01T00:00:00Z') / 1000);
 const BACKFILL_FLOOR = Math.floor(Date.parse(process.env.RANKED_BACKFILL_FROM || '2018-12-01') / 1000) || SSBU_LAUNCH;
@@ -404,24 +404,29 @@ async function runUpdate(S, req, opts) {
     slot: mainBusy || error ? (prevMeta.slot || null) : (opts.slot || prevMeta.slot || null),
     lastRunAt: nowMs, apiCalls: calls, apiOk: !error, collectingSince: mainBusy ? (prevMeta.collectingSince || started) : null
   };
-  if (!raw.sets && pub) {
-    // Nothing collected (key missing or API down): keep the last payload, only the status changes.
-    pub.meta = {...pub.meta, ...meta, refreshedAt: prevMeta.refreshedAt || null};
-  } else pub = buildPublic(raw, meta);
+  // Save what was collected first, then hand on, then rebuild the public payload: rebuilding takes longer as the
+  // data grows, and a run that hit Vercel's 60-second cut-off before handing on used to end the whole chain.
   await S.put('raw', raw);
-  await S.put('public', pub);
   // Large collections take many runs; hand the rest to a fresh invocation. The lock goes straight to the next
   // run's token (no release in between, which a lagging storage read could hand to the next run instead).
   const chain = busy && !error && (opts.hop || 0) < 1500 && req && req.headers && req.headers.host;
-  if (!chain) await S.put('lock', {until: 0, token: ''});
   if (chain) {
     const proto = req.headers['x-forwarded-proto'] || 'https', next = crypto.randomBytes(12).toString('hex');
     await S.put('lock', {until: Date.now() + 20000, token: next});
     // The next invocation answers at once and keeps working in the background, so this one only waits for that answer.
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(4000, Math.min(15000, started + 57000 - Date.now())));
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(3000, Math.min(10000, started + 50000 - Date.now())));
     try { await fetch(proto + '://' + req.headers.host + '/api/ranked', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'continue', token: next, prev: token, hop: (opts.hop || 0) + 1, slot: opts.slot}), signal: ctl.signal}); } catch (e) {}
     clearTimeout(timer);
   }
+  // While only the backfill is running, the full rebuild happens every few runs; in between, just the status.
+  const rebuild = !chain || mainBusy || !pub || (opts.hop || 0) % 4 === 0;
+  if (!raw.sets && pub) {
+    // Nothing collected (key missing or API down): keep the last payload, only the status changes.
+    pub.meta = {...pub.meta, ...meta, refreshedAt: prevMeta.refreshedAt || null};
+  } else if (rebuild) pub = buildPublic(raw, meta);
+  else pub.meta = {...pub.meta, ...meta, queue: (raw.queue || []).length};
+  await S.put('public', pub);
+  if (!chain) await S.put('lock', {until: 0, token: ''});
   return {status: meta.status, meta: pub.meta};
 }
 
