@@ -106,6 +106,8 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 
 - **Night card:** **🖼 NIGHT CARD** on the match log draws a picture of tonight (or the last night you played) to save or share: the record, win rate and stock diff, every game as a square, Cooper's MVP fighter with its portrait, the best moment (a six-stock, the longest run, or the biggest win), the duo of the night, KOs and the all-time record.
 - **Streak flame:** a flame next to the current win streak on Session and on the Home career record. It grows at 4, 6 and 10 wins (10+ burns blue).
+- **Every game today:** the Session score card shows every game played today as a square (green win, red loss, gold six-stock), oldest first. As the day fills up the squares shrink so they all fit, from 22px down to a few pixels. Hover or tap one for the game.
+- **Win streak call-out:** after a win that makes it 2 or more in a row, a "🔥 3 WIN STREAK!" plate slams onto the score card once the win animation ends (BACK TO BACK, HEATING UP, ON A ROLL, ON FIRE, UNSTOPPABLE, LEGENDARY as it grows).
 - **Hot fighters:** a fighter that has won its last 3+ games for a player gets a glowing ring, on the Session fighter slots ("🔥 4 STRAIGHT") and in the Home Top 10 (🔥).
 - **Record ticker:** the Home career record rolls up from what it was the last time you looked, with a "+5W · +2L since you last looked" tag. Tonight's W–L on Session flips when a game is logged.
 - **Stock icons pop off** one by one at the bottom of the screen when a loss is logged.
