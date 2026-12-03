@@ -1191,7 +1191,10 @@
       var setup = {me:get('me'), partner:get('partner'), opp1:get('opp1'), opp2:get('opp2')}, dubsNow = mode === 'doubles';
       logGame(result, margin);
       setTimeout(rivalCheck, 2600);
-      var fx = function(id){ if (!id || !S.byId[id]) return null; var img = D.kv['img:' + id]; return {name:nameOf(id), color:colorOf(id), img: typeof img === 'string' && /^data:image\//.test(img) ? img : ''}; };
+      // Full-body render (renders/<name>.webp) when the fighter's name matches one in the game's roster.
+      var RENDERS = 'banjoandkazooie bayonetta bowser bowserjr byleth captainfalcon chrom cloud corrin daisy darkpit darksamus diddykong donkeykong drmario duckhunt falco fox ganondorf greninja hero iceclimbers ike incineroar inkling isabelle jigglypuff joker kazuya ken kingdedede kingkrool kirby link littlemac lucario lucas lucina luigi mario marth megaman metaknight mewtwo miibrawler miigunner miiswordfighter minmin mrgameandwatch ness olimar pacman palutena peach pichu pikachu piranhaplant pit pokemontrainer pyraandmythra richter ridley rob robin rosalinaandluma roy ryu samus sephiroth sheik shulk simon snake sonic sora steve terry toonlink villager wario wiifittrainer wolf yoshi younglink zelda zerosuitsamus'.split(' ');
+      var renderOf = function(id){ var k = String(nameOf(id) || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, ''); return RENDERS.indexOf(k) >= 0 ? 'renders/' + k + '.webp' : null; };
+      var fx = function(id){ if (!id || !S.byId[id]) return null; var img = D.kv['img:' + id]; return {name:nameOf(id), color:colorOf(id), render:renderOf(id), img: typeof img === 'string' && /^data:image\//.test(img) ? img : ''}; };
       var teams = {left:[fx(setup.me), dubsNow ? fx(setup.partner) : null].filter(Boolean), right:[fx(setup.opp1), dubsNow ? fx(setup.opp2) : null].filter(Boolean), winner: result === 'W' ? 'left' : 'right'};
       var flawless = result === 'W' && margin >= fullStocks(mode, stocks);
       toast((flawless ? '\u2605 ' + perfectWord(mode, stocks) : result === 'W' ? 'WIN' : 'LOSS') + ' LOGGED' + (S.sync.phase === 'offline' ? ' — WILL SYNC' : ''));
