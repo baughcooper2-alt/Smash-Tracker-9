@@ -10,7 +10,7 @@
     ['calendar', 'CALENDAR'], ['achievements', 'ACHIEVEMENTS'], ['method', 'HOW IT WORKS'], ['settings', 'SETTINGS']];
 
   let api = null, root = null, pub = null, U = null, net = {state: 'idle', msg: ''}, view = 'overview';
-  let memo = {}, boardF = {win: 'all', region: 'all', type: 'all', min: null, q: '', limit: 50}, cmpKey = null, cmpQ = '', openTeam = null;
+  let memo = {}, boardF = {board: (() => { try { return localStorage.getItem('stocklog.rankedBoard') === 'rivals' ? 'rivals' : 'sgg'; } catch (e) { return 'sgg'; } })(), win: 'all', region: 'all', type: 'all', min: null, q: '', limit: 50}, cmpKey = null, cmpQ = '', openTeam = null;
   let calF = 'all', seenMatch = null, overlay = null, pollT = null, tickT = null, firstPaint = true, linkMsg = '', playerMsg = {};
 
   // ---------- helpers ----------
@@ -296,6 +296,7 @@ ${chev}${crown}</svg>`;
 .rk-flt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .rk-flt select,.rk-flt input,.rk-in{background:#0b0d1a;color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px 10px;font:inherit;font-size:12.5px;font-weight:700;min-width:0}
 .rk-seg{display:inline-flex;background:#0b0d1a;border:1px solid rgba(255,255,255,.14);border-radius:8px;overflow:hidden}
+.rk-boardsw{display:flex;max-width:100%;width:fit-content}.rk-boardsw button{flex:1 1 auto;white-space:nowrap}@media (max-width:520px){.rk-boardsw{width:100%}.rk-boardsw button{flex:1 1 50%;padding-left:6px;padding-right:6px;font-size:10.5px;letter-spacing:.03em}}
 .rk-seg button{background:none;border:0;color:#cfd3ef;padding:7px 10px;font-weight:900;font-size:11px;letter-spacing:.06em;cursor:pointer}
 .rk-seg button.on{background:var(--rk-gold);color:#141414}
 .rk-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
@@ -609,41 +610,52 @@ ${recent.length ? `<div class="rk-kicker" style="margin:10px 0 6px">RECENT SETS<
 <td><b>${num(r)}</b><div class="rk-sm">${num(n.last.lo)}–${num(n.last.hi)}</div></td><td>${w}</td><td>${P.length - w}</td><td>${pct(w / P.length)}</td><td>${P.length} rated</td>
 <td><span class="rk-form">${P.slice(-5).map(p => `<i class="${p.won ? 'w' : ''}"></i>`).join('')}</span></td><td class="rk-hide-sm">${m.ver ? new Set(m.ver.sets.map(s => s.ev.id)).size : 0}</td><td class="rk-hide-sm">${dayShort(P[P.length - 1].ts)}</td></tr>`;
   }
-  // Rivals rated only from your games against them (not linked to a start.gg duo), placed on the board by rating.
-  function rivalBoard(m) {
-    const links = ST().rivalLinks || {};
-    return Object.entries(m.H.rivals).filter(([k, v]) => !(links[k] && U && U.byKey[links[k]]) && v.n > 0).map(([k, v]) => ({k, ...v}));
+  // Two separate rankings: start.gg duos from real tournament sets, and our rivals rated from our games against them.
+  function boardSwitch() {
+    return `<div class="rk-seg rk-boardsw" data-noswipe style="margin-bottom:10px">${[['sgg', '🏆 START.GG RANKINGS'], ['rivals', '⚔ RIVAL RANKINGS']].map(([k, l]) => `<button data-act="board" data-v="${k}" class="${boardF.board === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   }
-  function rivalRow(x, m, pos) {
-    const d = C.divisionOf(x.r, m.divs), n = x.ourW + x.ourL;
-    return `<tr class="rk-rival"><td><span class="rk-pos">~${pos}</span></td><td>${emblem(d, 30)}</td><td style="white-space:normal"><b>${esc(x.name)}</b><div><span class="rk-pill" style="padding:2px 7px;font-size:9.5px;background:rgba(228,32,45,.22);border-color:rgba(228,32,45,.6)">RIVAL · RATED FROM GAMES vs YOU</span></div></td>
-<td><b>${num(x.r)}</b><div class="rk-sm">${esc(d.label)}</div></td><td>${x.ourL}</td><td>${x.ourW}</td><td>${n ? pct(x.ourL / n) : '—'}</td><td>${x.g} game${x.g === 1 ? '' : 's'} · ${x.s} set${x.s === 1 ? '' : 's'}</td><td>—</td><td class="rk-hide-sm">—</td><td class="rk-hide-sm">${dayShort(x.last)}</td></tr>`;
+  function viewRivalBoard(m, n) {
+    const links = ST().rivalLinks || {};
+    const L = Object.entries(m.H.rivals).map(([k, v]) => ({k, ...v})).filter(x => x.n > 0);
+    const q = boardF.q.trim().toLowerCase();
+    const rows = L.map(x => ({r: x.r, x}));
+    if (n.last) rows.push({r: n.last.r, us: true});
+    rows.sort((a, b) => b.r - a.r);
+    rows.forEach((e, i) => { e.pos = i + 1; });
+    const shown = rows.filter(e => !q || (e.us ? 'cooper nathan us' : e.x.name.toLowerCase()).includes(q));
+    const P = m.Rr, w = P.filter(p => p.won).length;
+    const body = shown.map(e => {
+      const d = C.divisionOf(e.r, m.divs);
+      if (e.us) return `<tr class="rk-us"><td><span class="rk-pos">${e.pos}</span></td><td>${emblem(d, 30)}</td><td style="white-space:normal"><b>COOPER & NATHAN</b><div><span class="rk-pill est" style="padding:2px 7px;font-size:9.5px">US · OUR RANKED RATING</span></div></td>
+<td><b>${num(e.r)}</b><div class="rk-sm">${esc(d.label)}</div></td><td>—</td><td>${P.length ? pct(w / P.length) + ' overall' : '—'}</td><td>${P.length} rated</td><td class="rk-hide-sm">—</td><td class="rk-hide-sm">${P.length ? dayShort(P[P.length - 1].ts) : '—'}</td></tr>`;
+      const x = e.x, t = links[x.k] && U ? U.byKey[links[x.k]] : null, g = x.ourW + x.ourL, ahead = e.r > (n.last ? n.last.r : -Infinity);
+      return `<tr class="rk-rival"><td><span class="rk-pos">${e.pos}</span></td><td>${emblem(d, 30)}</td><td style="white-space:normal"><b>${esc(x.name)}</b>${ahead ? ' <span class="rk-pill" style="padding:1px 7px;font-size:9.5px;background:rgba(228,32,45,.25);border-color:rgba(228,32,45,.6)">AHEAD OF US</span>' : ''}</td>
+<td><b>${num(e.r)}</b><div class="rk-sm">${esc(d.label)}</div></td><td><b style="color:var(--rk-green)">${x.ourW}</b>–<b style="color:var(--rk-red)">${x.ourL}</b></td><td>${g ? pct(x.ourW / g) : '—'}</td><td>${x.g} game${x.g === 1 ? '' : 's'} · ${x.s} set${x.s === 1 ? '' : 's'}</td><td class="rk-hide-sm">${t ? esc(t.n1 + ' & ' + t.n2) : '—'}</td><td class="rk-hide-sm">${dayShort(x.last)}</td></tr>`;
+    }).join('');
+    const head = '<tr><th>POS</th><th></th><th>TEAM</th><th>RATING</th><th>US vs THEM</th><th>OUR WIN %</th><th>PLAYED</th><th class="rk-hide-sm">START.GG DUO</th><th class="rk-hide-sm">LAST</th></tr>';
+    const filters = `<div class="rk-flt"><input type="search" placeholder="Search rivals" value="${esc(boardF.q)}" data-in="q" style="flex:1 1 180px"></div>`;
+    return card('Rival rankings', `${L.length} rival${L.length === 1 ? '' : 's'} + us · rated only from our games and sets against them`, `${boardSwitch()}${filters}
+<div class="rk-sm" style="margin-bottom:6px">Every ranked game or set tagged to a rival moves your rating and theirs, so beating a rival who's ahead of you pays more. A rival linked to a start.gg duo starts from that duo's tournament rating. These ratings come from your games only, not tournament results; link rivals from the Overview tab.</div>
+${L.length ? `<div class="rk-tblwrap" data-noswipe><table class="rk-table">${head}${body || '<tr><td colspan="9" class="rk-empty">No rivals match.</td></tr>'}</table></div>` : '<div class="rk-empty">No rivals yet. Tag a rival under PLAYING AGAINST for ranked games, or play a SET from the Session tab.</div>'}`);
   }
   function viewBoard(m, n) {
-    if (!U || !U.teams.length) return card('Global doubles leaderboard', '', `<div class="rk-empty">${net.state === 'setup' ? esc(net.msg) : 'No competitive data yet. Press REFRESH COMPETITIVE DATA once the data service is set up.'}</div>`);
+    if (boardF.board === 'rivals') return viewRivalBoard(m, n);
+    if (!U || !U.teams.length) return card('Start.gg rankings', '', `${boardSwitch()}<div class="rk-empty">${net.state === 'setup' ? esc(net.msg) : 'No competitive data yet. Press REFRESH COMPETITIVE DATA once the data service is set up.'}</div>`);
     const rows = boardRows(m), shown = rows.slice(0, boardF.limit), pinned = R().pin !== false;
     const links = ST().rivalLinks || {}, linkedName = {};
     Object.entries(links).forEach(([k, key]) => { if (m.H.rivals[k]) linkedName[key] = m.H.rivals[k].name; });
     rows.forEach(x => { x.rival = linkedName[x.t.key] || null; });
     const us = usRow(m, n, rows);
-    // Extra rows (us, and rivals rated from our games) slotted in by rating.
-    const q = boardF.q.trim().toLowerCase();
+    // Our estimated row, slotted in by rating.
     const extras = [];
     if (us && n.last) extras.push({r: n.last.r, html: us});
-    if (boardF.rivals !== false) rivalBoard(m).filter(x => !q || x.name.toLowerCase().includes(q)).forEach(x => extras.push({r: x.r, x}));
-    extras.sort((a, b) => b.r - a.r);
     let body = '', ei = 0;
-    const flush = (above) => { while (ei < extras.length && (above == null || extras[ei].r > above)) { const e = extras[ei++]; body += e.html || rivalRow(e.x, m, rows.filter(y => y.t.r > e.r).length + 1); } };
+    const flush = (above) => { while (ei < extras.length && (above == null || extras[ei].r > above)) { const e = extras[ei++]; body += e.html; } };
     shown.forEach((x) => {
       flush(x.t.r);
       body += boardRow(x, m, (x.t.key === m.ourKey ? 'rk-usv ' : '') + (firstPaint || memo.animBoard ? 'anim' : ''));
     });
     if (shown.length === rows.length) flush(null);
-    else {
-      // Rivals rated below the rows shown so far still get listed, under a divider, with their position.
-      const rest = extras.slice(ei).filter(e => e.x);
-      if (rest.length) body += `<tr><td colspan="11" class="rk-sm" style="text-align:center;background:none">· · · further down · · ·</td></tr>` + rest.map(e => rivalRow(e.x, m, rows.filter(y => y.t.r > e.r).length + 1)).join('');
-    }
     const usPos = n.last ? rows.filter(x => x.t.r > n.last.r).length : -1;
     const filters = `<div class="rk-flt">
 <input type="search" placeholder="Search players or team" value="${esc(boardF.q)}" data-in="q" style="flex:1 1 180px">
@@ -651,13 +663,12 @@ ${recent.length ? `<div class="rk-kicker" style="margin:10px 0 6px">RECENT SETS<
 <span class="rk-seg" data-noswipe>${[['all', 'WORLD'], ['na', 'N. AMERICA']].map(([k, l]) => `<button data-act="bf" data-f="region" data-v="${k}" class="${boardF.region === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <span class="rk-seg" data-noswipe>${[['all', 'ALL'], ['online', 'ONLINE'], ['offline', 'OFFLINE']].map(([k, l]) => `<button data-act="bf" data-f="type" data-v="${k}" class="${boardF.type === k ? 'on' : ''}">${l}</button>`).join('')}</span>
 <label class="rk-sm">MIN SETS <input type="number" min="1" max="99" value="${boardF.min == null ? m.st.minSets : boardF.min}" data-in="min" style="width:62px"></label>
-<button class="rk-btn ${pinned ? 'gold' : 'ghost'}" data-act="pin"><span>${pinned ? '📌 OUR TEAM PINNED' : '📌 PIN OUR TEAM'}</span></button>
-<button class="rk-btn ${boardF.rivals !== false ? 'gold' : 'ghost'}" data-act="bf" data-f="rivals" data-v="${boardF.rivals !== false ? 'off' : 'on'}"><span>${boardF.rivals !== false ? '⚔ RIVALS SHOWN' : '⚔ SHOW RIVALS'}</span></button></div>`;
+<button class="rk-btn ${pinned ? 'gold' : 'ghost'}" data-act="pin"><span>${pinned ? '📌 OUR TEAM PINNED' : '📌 PIN OUR TEAM'}</span></button></div>`;
     const head = '<tr><th>POS</th><th></th><th>DUO</th><th>RATING</th><th>W</th><th>L</th><th>WIN %</th><th>SETS</th><th>FORM</th><th class="rk-hide-sm">EVENTS</th><th class="rk-hide-sm">LAST</th></tr>';
     const sticky = pinned && us && (usPos >= shown.length || boardF.q) ? `<div style="position:sticky;bottom:${window.innerWidth <= 760 ? 96 : 8}px;z-index:4;margin-top:6px;background:#0d0f1c;border-radius:12px;box-shadow:0 -10px 24px -8px rgba(0,0,0,.7)"><table class="rk-table">${us}</table></div>` : '';
     memo.animBoard = false;
-    return card('Global doubles leaderboard', `${rows.length.toLocaleString()} teams · rated from real tournament sets · tap a team for details`, `${filters}
-<div class="rk-sm" style="margin-bottom:6px">Ratings use every collected set back to Dec 2018. ALL-TIME shows each duo's full record; the 30/90-day, region and online/offline filters use the last year of sets. Gold dashed row = where your ranked rating would place you; red dashed rows = your rivals, rated only from their games against you. Neither is a tournament result.</div>
+    return card('Start.gg rankings', `${rows.length.toLocaleString()} teams · rated from real tournament sets · tap a team for details`, `${boardSwitch()}${filters}
+<div class="rk-sm" style="margin-bottom:6px">Ratings use every collected set back to Dec 2018. ALL-TIME shows each duo's full record; the 30/90-day, region and online/offline filters use the last year of sets. Gold dashed row = where your ranked rating would place you (an estimate, not a tournament result). A RIVAL tag marks a rival you've linked to a start.gg duo; all your rivals are ranked on RIVAL RANKINGS.</div>
 <div class="rk-tblwrap" data-noswipe><table class="rk-table">${head}${body || '<tr><td colspan="11" class="rk-empty">No teams match these filters.</td></tr>'}</table></div>
 ${rows.length > shown.length ? `<div style="text-align:center;margin-top:8px"><button class="rk-btn ghost" data-act="more"><span>SHOW MORE (${(rows.length - shown.length).toLocaleString()} LEFT)</span></button></div>` : ''}${sticky}
 ${openTeam ? teamDrawer(m) : ''}`);
@@ -914,7 +925,7 @@ ${x.achs.length ? `<div class="rk-sm" style="margin-top:8px">Achievements: ${x.a
 <h3>1. Verified Competitive Rating (real tournaments)</h3>
 <p class="rk-p">Every completed doubles set from collected start.gg events is rated with <b>Glicko-2</b>, one rating period per week. A new duo starts at <b>1,000 ± 350</b>. Each set counts once (sets, never single games). The expected result depends on both teams' ratings and their uncertainty, so beating a stronger team gains more than beating a weaker one, and losing to a weaker team costs more. Uncertainty shrinks as a team plays more sets and grows again while it's inactive. Duos are identified by their two start.gg <b>player IDs</b>, so a renamed team stays the same duo and a different partner is always a different duo. Disqualifications are ignored.</p>
 <h3>2. Your ranked rating (Elo)</h3>
-<p class="rk-p">The Session tab has three modes. <b>QUICK PLAY</b> games are tracked in every stat but never change your rank. <b>RANKED</b> games are rated like Elo: each one counts as a game against an average Quick Play team rated at the baseline (<b>${num(m.H.anchor)}</b>), so the more you win the less each win is worth. Points per game = K × margin × (result − expected), with K = ${m.H.K} (twice that for your 10 placement results each season) and the margin multiplier from World Football Elo's goal-difference rule: win or lose by 1 stock ×1, by 2 ×1.5, by 3 or more ×(11 + stocks)/8 (a six-stock is ×2.1). <b>SET</b> games are best-of sets against a named opponent: when the set ends it's rated against that opponent's own ladder rating (×1.5, ×1.25 for a sweep), and their rating moves the other way. Ranked games tagged to a rival (PLAYING AGAINST, or named when the app asks) are rated against that rival's rating the same way, with the stock-margin multiplier, and theirs moves the other way. A new rival starts at your rating, or at their start.gg duo's rating if you link them, and swings double for their first 10 results against you. So if a rival has beaten you a lot, their rating has climbed and beating them next time pays more. Rivals rated this way appear on the leaderboard as red dashed rows; they're estimates from your games only, not tournament results. <b>Tournament sets</b> from start.gg are rated against the opposing duo's current Glicko-2 rating (×1.5, ×1.25 for a sweep), and each event adds a finish bonus of 10·log2(expected place ÷ actual place), capped at ±15, where the expected place comes from how many teams in the field are rated above you. Everything is replayed from your match log, so editing or deleting a game recalculates it.</p>
+<p class="rk-p">The Session tab has three modes. <b>QUICK PLAY</b> games are tracked in every stat but never change your rank. <b>RANKED</b> games are rated like Elo: each one counts as a game against an average Quick Play team rated at the baseline (<b>${num(m.H.anchor)}</b>), so the more you win the less each win is worth. Points per game = K × margin × (result − expected), with K = ${m.H.K} (twice that for your 10 placement results each season) and the margin multiplier from World Football Elo's goal-difference rule: win or lose by 1 stock ×1, by 2 ×1.5, by 3 or more ×(11 + stocks)/8 (a six-stock is ×2.1). <b>SET</b> games are best-of sets against a named opponent: when the set ends it's rated against that opponent's own ladder rating (×1.5, ×1.25 for a sweep), and their rating moves the other way. Ranked games tagged to a rival (PLAYING AGAINST, or named when the app asks) are rated against that rival's rating the same way, with the stock-margin multiplier, and theirs moves the other way. A new rival starts at your rating, or at their start.gg duo's rating if you link them, and swings double for their first 10 results against you. So if a rival has beaten you a lot, their rating has climbed and beating them next time pays more. Rivals rated this way get their own RIVAL RANKINGS board on the Leaderboard tab, separate from the start.gg rankings; they're estimates from your games only, not tournament results. <b>Tournament sets</b> from start.gg are rated against the opposing duo's current Glicko-2 rating (×1.5, ×1.25 for a sweep), and each event adds a finish bonus of 10·log2(expected place ÷ actual place), capped at ±15, where the expected place comes from how many teams in the field are rated above you. Everything is replayed from your match log, so editing or deleting a game recalculates it.</p>
 <p class="rk-p" style="opacity:.75">How the baseline is set: Quick Play opponents are anonymous, so every ranked game is rated against one baseline team: the benchmark median (<b>${m.bench && m.bench.median != null ? num(m.bench.median) : 'n/a'}</b>) minus a Quick Play offset of <b>${st.qpOffset}</b>, because the average Quick Play team is weaker than the average bracket team (1,000 until there's a benchmark). Winning 70% of ranked games settles you about 150 points above the baseline. The rank is all-time by default; if you switch to seasons in Settings, each season starts from the last season's rating moved 40% back toward the baseline.</p>
 <p class="rk-p">With ${st.minVerified}+ tournament sets and a narrow range, your rank shows as one division; otherwise it shows as a range (e.g. Platinum II – Diamond I).</p>
 <h3>Confidence</h3>
@@ -1099,7 +1110,8 @@ ${st.seasonMode === 'seasons' ? `<div style="margin-top:8px"><span class="rk-seg
     if (a === 'view') { view = v; firstPaint = true; paint(); try { const nav = root.querySelector('.rk-tabs'); if (nav) nav.scrollIntoView({block: 'start', behavior: 'smooth'}); } catch (er) {} return; }
     if (a === 'refresh') return refreshNow(true);
     if (a === 'chart') { save({chart: v}); firstPaint = true; return; }
-    if (a === 'bf') { boardF[b.dataset.f] = b.dataset.f === 'rivals' ? v === 'on' : v; boardF.limit = 50; memo.animBoard = true; firstPaint = true; return paint(); }
+    if (a === 'board') { boardF.board = v === 'rivals' ? 'rivals' : 'sgg'; boardF.q = ''; boardF.limit = 50; try { localStorage.setItem('stocklog.rankedBoard', boardF.board); } catch (e) {} memo.animBoard = true; firstPaint = true; return paint(); }
+    if (a === 'bf') { boardF[b.dataset.f] = v; boardF.limit = 50; memo.animBoard = true; firstPaint = true; return paint(); }
     if (a === 'more') { boardF.limit += 50; return paint(); }
     if (a === 'pin') { save({pin: R().pin === false}); return; }
     if (a === 'team') { openTeam = k || null; paint(); if (k) setTimeout(() => { const d = root.querySelector('.rk-team-drawer'); if (d) d.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }, 30); return; }
