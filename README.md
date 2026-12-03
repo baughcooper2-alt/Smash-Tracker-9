@@ -69,6 +69,10 @@ Home shows a **Top 10 for each player** — Cooper (his own fighter in every gam
 
 On a computer (any window 900px or wider), tapping a fighter slot on **SESSION** opens a full-screen character select modeled on Smash Ultimate's: portrait squares in the game's roster order (DLC before the Miis, with a **?** Random square at the end), and a player card for each slot along the bottom. Picks go in order: **P1 Cooper → P2 Nathan → CPU → CPU** (1v1 is P1 Cooper → the opponent, labeled with the tagged rival if there is one). Each pick moves on to the next card; click any card to jump back to it. Hovering a square previews it on the active card, and P1 / P2 / CPU badges mark who's on which fighter. Type to search, **Enter** picks the highlighted match (or closes when the search box is empty), **Tab** switches cards, **Esc** closes. Phones keep the original pop-up picker.
 
+The squares are sized to fill the screen: the grid spreads across the full width (13 columns, like the game) and shrinks only as far as it must for every row to fit above the player cards. The RECENT DUOS row stays on one line and scrolls sideways instead of wrapping.
+
+**STACKED** sort puts echo fighters on one square with their original, like the game's select screen: Samus / Dark Samus, Peach / Daisy, Marth / Lucina, Roy / Chrom, Pit / Dark Pit, Ryu / Ken, Simon / Richter (and the Mii Fighters, if all three are on the roster). That gives the game's 13 × 6 layout. A stacked square shows the second fighter in its corner and a ×2 badge. Clicking it pops up both fighters with their records; pick one. **Esc** or a click outside closes the pop-up without closing the character select.
+
 ## Shortcuts and effects
 
 - Keys **1**–**9** switch tabs (Home, Session, Stats, Rivals, Awards, Random, Tiers, Roster, Sync) and **0** opens Pro. **W** or **L** starts logging a win or loss. Then a number picks the stocks (**0** skips) and **Esc** cancels. **R** sets up a rematch of the last game, **Y** opens the year in review.
@@ -119,7 +123,7 @@ On a computer (any window 900px or wider), tapping a fighter slot on **SESSION**
 - **Bulk edit:** **☑ SELECT** on the match log, tap games to pick them (or ALL), then set the stage, items, rival or stock count for all of them at once, or delete them (tap twice). **◀ / ▶** browses earlier nights in the match log, **TONIGHT** jumps back, and the night card follows the night you're looking at.
 - **Game timer:** ⏱ START GAME TIMER above WIN / LOSS (tracker and phone remote). During a session it runs by itself: logging a game starts the timer for the next one (**AUTO ✓**; tap AUTO to turn that off), and **↻** restarts it when the match actually begins. An auto-started timer that runs past 15 minutes (a break) isn't saved. Each timed game gets a **⏱ 3:42** pill on its match-log row (tap it to edit), the "logged" message shows the time, and Stats gets an ⏱ AVG GAME tile.
 - **Edit a game's length:** the edit window has a ⏱ GAME LENGTH box: type 3:45 (or just 4 for 4:00), nudge it −1m / −15s / +15s / +1m, or CLEAR it.
-- **Picker sorting:** RECENT / MOST PLAYED / WIN RATE / A–Z on the phone picker, and GAME ORDER / MOST PLAYED / WIN RATE / A–Z on the computer character select. Remembered on the device.
+- **Picker sorting:** RECENT / MOST PLAYED / WIN RATE / A–Z on the phone picker, and GAME ORDER / STACKED / MOST PLAYED / WIN RATE / A–Z on the computer character select. Remembered on the device.
 - **🎲 Random favorite:** picks one of your ★ favorites for the slot (phone picker and computer character select).
 - **Recent duos:** in 2v2, picking Cooper's or Nathan's fighter shows your last 8 duos; one tap sets both of you.
 - **Typo-proof search:** "bowsr" finds Bowser, "dk" Donkey Kong, "kkr" King K. Rool, "zss" Zero Suit Samus, "game watch" Mr. Game & Watch.
