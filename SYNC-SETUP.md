@@ -50,9 +50,9 @@ Optional: once everyone who uses it has signed in, you can stop strangers from m
 - **Wrong email or password** on a new device: the account is made once (step 5.1). After that, every device uses **SIGN IN**.
 - **Not using Vercel:** on the SYNC tab, tap **ENTER KEYS BY HAND** and paste the Project URL and anon key. This saves on that device only.
 
-## Ranked doubles data
+## Pro tab data
 
-The **RANKED** tab needs no setup: it's built only from the games you log and the tournament results you enter on its **TOURNAMENTS** tab, and it syncs with everything else.
+The **PRO** tab needs no setup: it's built only from the games you log and the tournament results you enter there, and it syncs with everything else.
 
 If you set it up earlier to collect start.gg data, that part is gone. You can delete the leftovers:
 - in Vercel, **Settings → Environment Variables**: `STARTGG_API_KEY` and `CRON_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY` if anything else uses it.
