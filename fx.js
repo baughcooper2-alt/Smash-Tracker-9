@@ -94,6 +94,12 @@
     '@keyframes fxrRndR{0%{transform:translateX(70vw) skewX(12deg);opacity:0}60%{transform:translateX(-2vw) skewX(-3deg);opacity:1}100%{transform:none;opacity:1}}',
     '@keyframes fxrRndLost{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:.75}}',
     '@keyframes fxrLines{from{background-position:0 0}to{background-position:0 41px}}',
+    /* victory pose (our wins): the render plays a victory animation on a canvas instead of the CSS slam */
+    '#fxr .fxr-rs.vic{--S:min(92vh,44vw,820px);left:0;right:auto;bottom:calc(var(--S) * -.08);width:calc(var(--S) * 1.4);height:var(--S);isolation:isolate}',
+    '#fxr .fxr-rs.vic.won.l{animation:fxrFade .45s ease var(--out,1.75s) forwards}',
+    '#fxr .fxr-rs.vic canvas{position:absolute;bottom:0;left:calc(var(--S) * -.1);width:var(--S);height:var(--S)}',
+    '#fxr .fxr-rs.vic canvas+canvas{left:calc(var(--S) * .38);bottom:calc(var(--S) * .03);width:calc(var(--S) * .88);height:calc(var(--S) * .88);z-index:-1}',
+    '@media (max-width:700px){#fxr .fxr-rs.vic{--S:min(64vh,100vw)}#fxr .fxr-rs.vic canvas+canvas{left:calc(var(--S) * .42)}}',
     '@media (max-width:700px){#fxr .fxr-rs{height:min(60vh,520px)}#fxr .fxr-rs img{max-width:82vw}#fxr .fxr-rs.lost{height:min(30vh,260px)}#fxr .fxr-rs.lost img{max-width:40vw}#fxr .fxr-rs.l img+img{margin-left:-30vw}#fxr .fxr-rs.r img+img{margin-right:-30vw}}',
     '@keyframes fxrGame{0%{transform:translateY(-50%) scale(2.6) rotate(-8deg);opacity:0}35%{transform:translateY(-50%) scale(.94) rotate(-4deg);opacity:1}50%{transform:translateY(-50%) scale(1.03) rotate(-4deg)}82%{opacity:1}100%{transform:translateY(-50%) scale(1.12) rotate(-4deg);opacity:0}}',
     '@keyframes fxrSlash{0%{transform:skewY(-6deg) scaleX(0);opacity:.9}30%{transform:skewY(-6deg) scaleX(1)}80%{opacity:.9}100%{transform:skewY(-6deg) scaleX(1);opacity:0}}'
@@ -183,10 +189,11 @@
     return function(){ cancelAnimationFrame(raf); };
   }
 
-  var timers = [], stopParticles = null;
+  var timers = [], stopParticles = null, stopVictory = null;
   function clear(){
     timers.forEach(clearTimeout); timers = [];
     if (stopParticles){ stopParticles(); stopParticles = null; }
+    if (stopVictory){ stopVictory(); stopVictory = null; }
     var old = document.getElementById('fxr');
     if (old) old.remove();
   }
@@ -200,12 +207,78 @@
         '<div class="fxr-nm">' + esc((f && f.name) || '?') + '</div></div>';
     }).join('') + '</div>';
   }
+  // ---------- victory poses ----------
+  // A live port of the Make_Smash_Victories.py sequence: each fighter gets one of three styles (hero slides in
+  // tilted, bounce hops, power shakes) and one of five glow colours, picked by its name. The render fades and
+  // scales in over a pulsing glow, an expanding ring and 14 sparkle diamonds, lands on a shadow and bobs once.
+  // Drawn frame by frame from the render the page already has, so there is nothing extra to download.
+  var V_STYLES = ['hero', 'bounce', 'power'], V_COLORS = [[255,190,60], [90,180,255], [190,110,255], [255,100,115], [90,230,160]];
+  var V_LEN = 2350, vImgs = {};
+  function vHash(k){ var h = 2166136261; for (var i = 0; i < k.length; i++){ h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function vKey(src){ return String(src).replace(/^.*\//, '').replace(/\.[a-z0-9]+$/i, ''); }
+  function vImg(src){ if (!vImgs[src]){ var im = new Image(); im.decoding = 'async'; im.src = src; vImgs[src] = im; } return vImgs[src]; }
+  function victoryFrame(ctx, N, im, style, col, t){
+    var enter = Math.min(1, t / .23), ease = 1 - Math.pow(1 - enter, 3), pulse = Math.sin(Math.PI * Math.min(1, Math.max(0, (t - .12) / .32))), fade = Math.min(1, t / .12);
+    var scale = .72 + .28 * ease, dx = 0, dy = 0, angle = 0;
+    if (style === 'hero'){ dx = -(1 - ease) * N * .25; scale += .08 * pulse; angle = -9 * (1 - ease); }
+    else if (style === 'bounce'){ dy = -N * .13 * Math.max(0, Math.sin(Math.PI * Math.min(1, t / .44))); scale += .06 * pulse; angle = 9 * Math.sin(t * Math.PI * 3) * Math.max(0, 1 - t / .6); }
+    else { scale += .12 * pulse; dx = Math.sin(t * 100) * N * .012 * Math.max(0, 1 - t / .4); }
+    if (t > .6) dy += Math.sin((t - .6) / .4 * Math.PI * 2) * N * .009;
+    var rgb = col.join(','), cx = N / 2, cy = N * .56;
+    ctx.clearRect(0, 0, N, N);
+    // glow (the script's blurred disc)
+    var rad = N * (.15 + .24 * ease), a = (100 * pulse + 35 * fade) / 255, blur = N * .11;
+    var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad + blur);
+    g.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); g.addColorStop(Math.max(.01, (rad - blur * .5) / (rad + blur)), 'rgba(' + rgb + ',' + a + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rad + blur, 0, Math.PI * 2); ctx.fill();
+    // expanding ring
+    var rr = N * (.12 + .37 * Math.min(1, t / .52)), aa = 200 * Math.max(0, 1 - t / .56) / 255;
+    if (aa > 0){ ctx.strokeStyle = 'rgba(' + rgb + ',' + aa + ')'; ctx.lineWidth = Math.max(1, N / 100); ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke(); }
+    // sparkle diamonds
+    for (var j = 0; j < 14; j++){
+      var q = j * 2.39996, dist = N * (.10 + .42 * Math.min(1, t / .75)), px = cx + Math.cos(q) * dist, py = cy + Math.sin(q) * dist, r = N * .008 * (1 + .6 * Math.sin(j));
+      var op = 235 * Math.max(0, 1 - t / .82) * fade / 255;
+      if (op > 0){ ctx.fillStyle = 'rgba(' + rgb + ',' + op + ')'; ctx.beginPath(); ctx.moveTo(px, py - r * 2); ctx.lineTo(px + r, py); ctx.lineTo(px, py + r * 2); ctx.lineTo(px - r, py); ctx.closePath(); ctx.fill(); }
+    }
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,' + (75 * fade / 255) + ')'; ctx.beginPath(); ctx.ellipse(N * .5, N * .9025, N * .21, N * .0225, 0, 0, Math.PI * 2); ctx.fill();
+    // the fighter: fits .67N x .71N, stands on .89N
+    if (!im.naturalWidth) return;
+    var k = Math.min(N * .67 / im.naturalWidth, N * .71 / im.naturalHeight), w = im.naturalWidth * k * scale, h = im.naturalHeight * k * scale;
+    var rad2 = angle * Math.PI / 180, bh = Math.abs(w * Math.sin(rad2)) + Math.abs(h * Math.cos(rad2));
+    ctx.save(); ctx.globalAlpha = fade; ctx.translate(cx + dx, N * .89 + dy - bh / 2); ctx.rotate(-rad2); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+  }
+  // Starts every victory canvas inside el; returns a stop function.
+  function victories(el){
+    var list = [].slice.call(el.querySelectorAll('canvas.fxr-vic')), raf = 0, t0 = 0;
+    if (!list.length) return null;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var items = list.map(function(c){
+      var src = c.getAttribute('data-src'), key = vKey(src), hsh = vHash(key);
+      var N = Math.max(64, Math.min(1400, Math.round((c.getBoundingClientRect().height || 480) * dpr)));
+      c.width = N; c.height = N;
+      return {ctx: c.getContext('2d'), N: N, im: vImg(src), style: V_STYLES[hsh % 3], col: V_COLORS[hsh % 5]};
+    });
+    var tick = function(now){
+      if (!t0) t0 = now;
+      var t = Math.min(1, (now - t0) / V_LEN);
+      items.forEach(function(it){ if (it.ctx) victoryFrame(it.ctx, it.N, it.im, it.style, it.col, t); });
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    // Start once the renders are decoded (they're normally already cached), but never wait more than 400ms.
+    var go = function(){ if (!raf && !t0) raf = requestAnimationFrame(tick); };
+    var pending = items.filter(function(it){ return !it.im.complete; });
+    if (!pending.length) go(); else { pending.forEach(function(it){ it.im.addEventListener('load', go, {once:true}); }); timers.push(setTimeout(go, 400)); }
+    return function(){ cancelAnimationFrame(raf); raf = -1; };
+  }
   // Full-body renders for both teams (each fighter's optional f.render, a same-site image path).
+  // On our wins (winner on the left) the winners play a victory pose instead of the plain slam.
   function rendersHtml(tm, out){
     var side = function(list, pos, won){
-      var imgs = (list || []).filter(function(f){ return f && f.render && /^[a-z0-9_\/.-]+$/i.test(f.render); })
-        .map(function(f){ return '<img alt="" src="' + esc(f.render) + '">'; }).join('');
-      return imgs ? (won ? '<div class="fxr-lines ' + pos + '"></div>' : '') + '<div class="fxr-rs ' + pos + (won ? ' won' : ' lost') + '">' + imgs + '</div>' : '';
+      var ok = (list || []).filter(function(f){ return f && f.render && /^[a-z0-9_\/.-]+$/i.test(f.render); });
+      var vic = won && pos === 'l' && typeof HTMLCanvasElement !== 'undefined';
+      var imgs = ok.map(function(f){ return vic ? '<canvas class="fxr-vic" data-src="' + esc(f.render) + '"></canvas>' : '<img alt="" src="' + esc(f.render) + '">'; }).join('');
+      return imgs ? (won ? '<div class="fxr-lines ' + pos + '"></div>' : '') + '<div class="fxr-rs ' + pos + (won ? ' won' : ' lost') + (vic && imgs ? ' vic' : '') + '">' + imgs + '</div>' : '';
     };
     var h = side(tm.left, 'l', tm.winner === 'left') + side(tm.right, 'r', tm.winner === 'right');
     return h ? '<div class="fxr-rnd" style="--out:' + out + '">' + h + '</div>' : '';
@@ -240,8 +313,9 @@
       if (tm){
         var g = el.querySelector('.game'), sl = el.querySelector('.slash');
         if (g) g.remove(); if (sl) sl.remove();
-        var rh = rendersHtml(tm, kind === 'perfect' ? '2.7s' : kind === 'loss' ? '1.6s' : '1.75s');
+        var rh = rendersHtml(tm, kind === 'perfect' ? '3.1s' : kind === 'loss' ? '1.6s' : tm.winner === 'left' ? '2.3s' : '1.75s');
         if (rh) el.insertAdjacentHTML('beforeend', rh);
+        stopVictory = victories(el);
         var r = document.createElement('div'); r.className = 'res'; r.innerHTML = resHtml; el.appendChild(r);
       }
       stopParticles = particles(el.querySelector('canvas'), kind);
@@ -259,7 +333,7 @@
         root.animate([{filter:'none'}, {filter:'brightness(1.12) saturate(1.25)'}, {filter:'none'}], {duration:900, iterations:2});
       }
     } catch(e){}
-    var total = (kind === 'perfect' ? 3400 : kind === 'loss' ? 1600 : 1700) + (tm ? delay + 700 : 0);
+    var total = (kind === 'perfect' ? 3400 : kind === 'loss' ? 1600 : 1700) + (tm ? delay + 700 : 0) + (tm && kind !== 'loss' && tm.winner === 'left' ? 550 : 0);
     timers.push(setTimeout(clear, total));
     // Haptics (phones that support vibration; iPhones don't expose it to web pages). Off with stocklog.haptics = 'off'.
     try { if (navigator.vibrate && localStorage.getItem('stocklog.haptics') !== 'off')
